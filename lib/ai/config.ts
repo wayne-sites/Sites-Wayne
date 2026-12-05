@@ -20,6 +20,11 @@ export type AIProviderConfig = {
   model: string;
 };
 
+export type AIProviderReadiness = {
+  status: "configured" | "inactive" | "misconfigured";
+  provider: AIProviderName | null;
+};
+
 export function normalizeAITool(value: unknown) {
   const tool = typeof value === "string" ? value.slice(0, 80) : "Assistente de texto";
   return allowedTools.has(tool) ? tool : "Assistente de texto";
@@ -87,4 +92,21 @@ export function getAIProviderConfig(): AIProviderConfig | null {
     apiKey: legacyKey,
     model: process.env.AI_MODEL?.trim() || "",
   };
+}
+
+/**
+ * Reports configuration readiness only. It deliberately does not make a provider
+ * network request or expose credentials; live credential validation belongs to
+ * the production AI smoke test.
+ */
+export function getAIProviderReadiness(): AIProviderReadiness {
+  try {
+    const provider = getAIProviderConfig();
+    return {
+      status: provider ? "configured" : "inactive",
+      provider: provider?.name || null,
+    };
+  } catch {
+    return { status: "misconfigured", provider: null };
+  }
 }
