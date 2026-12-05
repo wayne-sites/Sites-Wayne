@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFeatureStatus } from "@/lib/server/features";
-import { apiError, bodyWithinLimit, clientIp, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, clientIp, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { rateLimit } from "@/lib/server/rate-limit";
 import { insertStarkiaTask, listStarkiaDevices, listStarkiaTasks } from "@/lib/supabase-admin";
 import { getUserFromAccessToken, readSessionTokens } from "@/lib/supabase/auth";
@@ -23,12 +23,15 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!getFeatureStatus("starkia").ready) return apiError("Integração StarkIA ainda não ativada.", 503, id, "starkia_disabled");
-  if (!isSameOrigin(request) || !bodyWithinLimit(request, 8_192)) return apiError("Solicitação inválida.", 400, id, "invalid_request");
+  if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
   const usage = rateLimit(`starkia-task:${clientIp(request)}`, 20, 60_000);
   if (!usage.allowed) return apiError("Muitas tarefas em pouco tempo.", 429, id, "rate_limited");
   const user = await userSession();
   if (!user) return apiError("Sessão necessária.", 401, id, "auth_required");
-  const body = await request.json().catch(() => ({})) as { deviceId?: unknown; persona?: unknown; command?: unknown; message?: unknown };
+  const parsedBody = await readJsonBody<unknown>(request, 8_192);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Solicitação muito grande." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) return apiError("Dados inválidos.", 400, id, "invalid_json");
+  const body = parsedBody.value as { deviceId?: unknown; persona?: unknown; command?: unknown; message?: unknown };
   const deviceId = typeof body.deviceId === "string" ? body.deviceId : "";
   const persona = body.persona === "ultron" ? "ultron" : "jarvis";
   const command = body.command === "health" || body.command === "list_jobs" || body.command === "assistant_message" ? body.command : null;

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseNexusProjectInput } from "@/lib/nexus-core";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { createNexusProjectForUser, listNexusProjectsForUser } from "@/lib/server/nexus-core-store";
-import { apiError, bodyWithinLimit, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 
@@ -28,7 +28,6 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 1_200_000)) return apiError("Projeto muito grande para esta operação.", 413, id, "body_too_large");
 
   const auth = await requireUser(id);
   if ("response" in auth) return auth.response;
@@ -41,9 +40,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let json: unknown;
-  try { json = await request.json(); }
-  catch { return apiError("Dados inválidos.", 400, id, "invalid_json"); }
+  const parsedBody = await readJsonBody<unknown>(request, 1_200_000);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Projeto muito grande para esta operação." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  const json = parsedBody.value;
 
   const parsed = parseNexusProjectInput(json);
   if (!parsed.ok) return apiError(parsed.error, 400, id, "invalid_project");

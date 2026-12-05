@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { normalizeRequestId } from "@/lib/server/request-id";
+import { isSameOriginRequest } from "@/lib/server/origin";
 
 export { readJsonBody } from "@/lib/server/request-body";
 
@@ -17,21 +18,11 @@ export function clientIp(request: NextRequest) {
 }
 
 export function isSameOrigin(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  try { return new URL(origin).host === request.nextUrl.host; } catch { return false; }
-}
-
-/**
- * Header-only preflight retained for legacy callers. New body-handling routes
- * should use readJsonBody(), which enforces the limit against streamed bytes.
- */
-export function bodyWithinLimit(request: NextRequest, bytes: number) {
-  const rawLength = request.headers.get("content-length");
-  if (rawLength === null) return true;
-  if (!/^\d+$/.test(rawLength)) return false;
-  const length = Number(rawLength);
-  return Number.isSafeInteger(length) && length <= bytes;
+  return isSameOriginRequest(
+    request.headers.get("origin"),
+    request.headers.get("referer"),
+    request.nextUrl.origin,
+  );
 }
 
 export function secureCompare(left: string | null, right: string) {

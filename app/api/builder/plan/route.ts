@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAIProviderConfig, type AIProviderConfig } from "@/lib/ai/config";
 import { AGENT_PLAN_JSON_SCHEMA, validateAgentPlan } from "@/lib/builder/agent-plan";
-import { bodyWithinLimit, clientIp, fetchWithTimeout, isSameOrigin, requestId } from "@/lib/server/http";
+import { clientIp, fetchWithTimeout, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 
@@ -88,10 +88,6 @@ export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) {
     return NextResponse.json({ error: "Origem não autorizada.", requestId: id }, { status: 403 });
   }
-  if (!bodyWithinLimit(request, 12_000)) {
-    return NextResponse.json({ error: "Solicitação muito grande.", requestId: id }, { status: 413 });
-  }
-
   const usage = rateLimit(`builder-plan:${clientIp(request)}`, 8, 86_400_000);
   if (!usage.allowed) {
     return NextResponse.json(
@@ -100,12 +96,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { brief?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "JSON inválido.", requestId: id }, { status: 400 });
-  }
+  const parsedBody = await readJsonBody<unknown>(request, 12_000);
+  if (!parsedBody.ok) return NextResponse.json({ error: parsedBody.reason === "too_large" ? "Solicitação muito grande." : "JSON inválido.", requestId: id }, { status: parsedBody.reason === "too_large" ? 413 : 400 });
+  if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) return NextResponse.json({ error: "JSON inválido.", requestId: id }, { status: 400 });
+  const body = parsedBody.value as { brief?: unknown };
 
   const brief = typeof body.brief === "string" ? body.brief.trim() : "";
   if (brief.length < 20 || brief.length > 4000) {

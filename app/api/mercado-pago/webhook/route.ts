@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getMarketplaceOrderById, getWayneOrderById, recordMarketplacePayment, transitionMarketplaceOrder, updateWayneOrder } from "@/lib/supabase-admin";
 import { getCrmProposalById, recordCrmProposalPayment } from "@/lib/server/crm-proposals";
-import { bodyWithinLimit, fetchSafeGet, requestId } from "@/lib/server/http";
+import { fetchSafeGet, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 
 type Payment = {
@@ -32,8 +32,11 @@ function validSignature(request: NextRequest, dataId: string) {
 
 export async function POST(request: NextRequest) {
   const requestIdentifier = requestId(request);
-  if (!bodyWithinLimit(request, 65_536)) return NextResponse.json({ error: "Payload muito grande." }, { status: 413 });
-  const body = await request.json().catch(() => ({})) as { type?: string; data?: { id?: string | number } };
+  const parsedBody = await readJsonBody<unknown>(request, 65_536);
+  if (!parsedBody.ok && parsedBody.reason === "too_large") return NextResponse.json({ error: "Payload muito grande." }, { status: 413 });
+  const body = parsedBody.ok && parsedBody.value && typeof parsedBody.value === "object" && !Array.isArray(parsedBody.value)
+    ? parsedBody.value as { type?: string; data?: { id?: string | number } }
+    : {};
   const dataId = request.nextUrl.searchParams.get("data.id") || String(body.data?.id || "");
   if (!dataId || body.type && body.type !== "payment") return NextResponse.json({ received: true });
   if (!validSignature(request, dataId)) {

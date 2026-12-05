@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { validatePublicationProject, safePublicationSlug } from "@/lib/builder/publication";
 import { createBuilderJobToken, insertBuilderAgentJob } from "@/lib/builder/job-store";
 import { getCurrentUser } from "@/lib/supabase/auth";
-import { bodyWithinLimit, clientIp, isSameOrigin, requestId } from "@/lib/server/http";
+import { clientIp, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { rateLimit } from "@/lib/server/rate-limit";
 import { log } from "@/lib/server/logger";
 
@@ -18,10 +18,6 @@ export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) {
     return NextResponse.json({ error: "Origem não autorizada.", requestId: id }, { status: 403 });
   }
-  if (!bodyWithinLimit(request, 130_000)) {
-    return NextResponse.json({ error: "Pacote muito grande para publicação.", requestId: id }, { status: 413 });
-  }
-
   const usage = rateLimit(`builder-publish:${clientIp(request)}`, 3, 86_400_000);
   if (!usage.allowed) {
     return NextResponse.json(
@@ -30,12 +26,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = await request.json() as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "JSON inválido.", requestId: id }, { status: 400 });
-  }
+  const parsedBody = await readJsonBody<unknown>(request, 130_000);
+  if (!parsedBody.ok) return NextResponse.json({ error: parsedBody.reason === "too_large" ? "Pacote muito grande para publicação." : "JSON inválido.", requestId: id }, { status: parsedBody.reason === "too_large" ? 413 : 400 });
+  if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) return NextResponse.json({ error: "JSON inválido.", requestId: id }, { status: 400 });
+  const body = parsedBody.value as Record<string, unknown>;
 
   let project;
   try {

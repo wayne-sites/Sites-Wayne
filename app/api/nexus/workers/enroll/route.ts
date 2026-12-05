@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { NEXUS_WORKER_PLATFORMS, type NexusWorkerPlatform } from "@/lib/nexus-worker-protocol";
 import { createNexusWorkerCredential } from "@/lib/server/nexus-worker-auth";
 import { enrollNexusWorkerForUser } from "@/lib/server/nexus-worker-store";
-import { apiError, bodyWithinLimit, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 import { getCurrentUser } from "@/lib/supabase/auth";
@@ -20,7 +20,6 @@ function parseEnrollment(value: unknown) {
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 16_384)) return apiError("Solicitação muito grande.", 413, id, "body_too_large");
 
   const user = await getCurrentUser();
   if (!user) return apiError("Autenticação necessária.", 401, id, "auth_required");
@@ -33,9 +32,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let json: unknown;
-  try { json = await request.json(); }
-  catch { return apiError("Dados inválidos.", 400, id, "invalid_json"); }
+  const parsedBody = await readJsonBody<unknown>(request, 16_384);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Solicitação muito grande." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  const json = parsedBody.value;
   const enrollment = parseEnrollment(json);
   if (!enrollment) return apiError("Worker inválido.", 400, id, "invalid_worker_enrollment");
 
