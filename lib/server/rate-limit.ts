@@ -64,10 +64,9 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
 
     // Refresh insertion order so Map iteration acts as a simple LRU queue.
     if (current) windows.delete(key);
-    else if (operations % pruneEvery === 0 || windows.size >= maxEntries) {
-      if (windows.size >= maxEntries) makeRoom(nowMs);
-      else pruneExpired(nowMs);
-    }
+
+    if (operations % pruneEvery === 0) pruneExpired(nowMs);
+    if (!current && windows.size >= maxEntries) makeRoom(nowMs);
 
     windows.set(key, next);
 
