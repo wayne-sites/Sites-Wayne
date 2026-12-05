@@ -163,6 +163,7 @@ begin
           and i.indisvalid
           and i.indisready
           and i.indpred is null
+          and i.indnkeyatts >= cardinality(c.conkey)
           and (
             select array_agg(k.attnum order by k.ord)
             from unnest(i.indkey::smallint[]) with ordinality k(attnum, ord)
