@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFeatureStatus } from "@/lib/server/features";
-import { bodyWithinLimit, isSameOrigin } from "@/lib/server/http";
+import { isSameOrigin, readJsonBody } from "@/lib/server/http";
 import { acceptCurrentTerms, getUserFromAccessToken, readSessionTokens, refreshSupabaseSession, setSessionCookies } from "@/lib/supabase/auth";
 
 export async function GET() {
@@ -23,8 +23,11 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   if (!getFeatureStatus("auth").ready) return NextResponse.json({ error: "Login indisponível." }, { status: 503 });
-  if (!isSameOrigin(request) || !bodyWithinLimit(request, 20_000)) return NextResponse.json({ error: "Solicitação inválida." }, { status: 400 });
-  const body = await request.json().catch(() => ({})) as { accessToken?: unknown; refreshToken?: unknown; expiresIn?: unknown; acceptedTerms?: unknown };
+  if (!isSameOrigin(request)) return NextResponse.json({ error: "Origem não autorizada." }, { status: 403 });
+  const parsedBody = await readJsonBody<unknown>(request, 20_000);
+  if (!parsedBody.ok) return NextResponse.json({ error: parsedBody.reason === "too_large" ? "Solicitação muito grande." : "Dados inválidos." }, { status: parsedBody.reason === "too_large" ? 413 : 400 });
+  if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
+  const body = parsedBody.value as { accessToken?: unknown; refreshToken?: unknown; expiresIn?: unknown; acceptedTerms?: unknown };
   const accessToken = typeof body.accessToken === "string" ? body.accessToken : "";
   const refreshToken = typeof body.refreshToken === "string" ? body.refreshToken : "";
   const expiresIn = Number(body.expiresIn || 3_600);
