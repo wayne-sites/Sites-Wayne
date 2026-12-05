@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { planNexusExecutionV2 } from "@/lib/nexus-capability-router";
 import { NEXUS_DEFAULT_RUNTIME } from "@/lib/nexus-tool-network";
-import { apiError, bodyWithinLimit, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { rateLimit } from "@/lib/server/rate-limit";
 
 function cleanCapability(value: unknown) {
@@ -15,7 +15,6 @@ function cleanCapability(value: unknown) {
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 16_384)) return apiError("Solicitação muito grande.", 413, id, "body_too_large");
 
   const user = await getCurrentUser();
   if (!user) return apiError("Autenticação necessária.", 401, id, "auth_required");
@@ -28,9 +27,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let json: unknown;
-  try { json = await request.json(); }
-  catch { return apiError("Dados inválidos.", 400, id, "invalid_json"); }
+  const parsedBody = await readJsonBody<unknown>(request, 16_384);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Solicitação muito grande." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  const json = parsedBody.value;
   if (!json || typeof json !== "object" || Array.isArray(json)) return apiError("Plano inválido.", 400, id, "invalid_plan");
 
   const input = json as Record<string, unknown>;
