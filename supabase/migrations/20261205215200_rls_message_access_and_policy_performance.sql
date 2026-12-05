@@ -1,6 +1,12 @@
 -- Correct message membership checks, consolidate overlapping content policies,
 -- cache auth.uid() once per statement in RLS, and index unindexed foreign keys.
 
+-- Keep privileged RPCs isolated from caller-controlled schema resolution.
+alter function public.claim_builder_agent_job(text) set search_path to '';
+alter function public.enqueue_builder_agent_job(uuid,text,text,jsonb,jsonb,jsonb,text,text,text,text) set search_path to '';
+alter function public.get_builder_agent_job_status(uuid,text) set search_path to '';
+
+
 -- Messages must be visible only to members of the message's own conversation.
 alter policy "members read messages" on public.messages
   using (
