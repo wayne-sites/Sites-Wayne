@@ -4,7 +4,7 @@ import { executeNexusNativeCapability } from "@/lib/nexus-native-tools";
 import { NEXUS_DEFAULT_RUNTIME } from "@/lib/nexus-tool-network";
 import { persistNexusNativeExecutionForUser } from "@/lib/server/nexus-core-store";
 import { getCurrentUser } from "@/lib/supabase/auth";
-import { apiError, bodyWithinLimit, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 
@@ -24,7 +24,6 @@ function cleanUuid(value: unknown) {
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 300_000)) return apiError("Entrada muito grande.", 413, id, "body_too_large");
 
   const user = await getCurrentUser();
   if (!user) return apiError("Autenticação necessária.", 401, id, "auth_required");
@@ -37,9 +36,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let json: unknown;
-  try { json = await request.json(); }
-  catch { return apiError("Dados inválidos.", 400, id, "invalid_json"); }
+  const parsedBody = await readJsonBody<unknown>(request, 300_000);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Entrada muito grande." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  const json = parsedBody.value;
   if (!json || typeof json !== "object" || Array.isArray(json)) return apiError("Execução inválida.", 400, id, "invalid_execution");
 
   const body = json as Record<string, unknown>;

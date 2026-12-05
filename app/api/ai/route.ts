@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAIProviderConfig, normalizeAITool } from "@/lib/ai/config";
 import { nexusSystemInstruction } from "@/lib/ai/prompts";
-import { bodyWithinLimit, clientIp, fetchWithTimeout, isSameOrigin, requestId } from "@/lib/server/http";
+import { clientIp, fetchWithTimeout, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 
@@ -30,7 +30,6 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return NextResponse.json({ error: "Origem não autorizada.", requestId: id }, { status: 403 });
-  if (!bodyWithinLimit(request, 16_384)) return NextResponse.json({ error: "Solicitação muito grande.", requestId: id }, { status: 413 });
 
   const limit = Number(process.env.AI_FREE_DAILY_LIMIT || 10);
   const usage = rateLimit(`ai:${clientIp(request)}`, Number.isFinite(limit) ? limit : 10, 86_400_000);
@@ -41,12 +40,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { prompt?: unknown; tool?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "JSON inválido." }, { status: 400 });
+  const parsedBody = await readJsonBody<unknown>(request, 16_384);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.reason === "too_large" ? "Solicitação muito grande." : "JSON inválido.", requestId: id },
+      { status: parsedBody.reason === "too_large" ? 413 : 400 },
+    );
   }
+  if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) {
+    return NextResponse.json({ error: "JSON inválido.", requestId: id }, { status: 400 });
+  }
+  const body = parsedBody.value as { prompt?: unknown; tool?: unknown };
 
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   const tool = normalizeAITool(body.tool);

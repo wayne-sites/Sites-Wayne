@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { parseSiteOrderInput, slugifyBusiness, waynePackages } from "@/lib/wayne-autopilot";
 import { insertWayneOrder, updateWayneOrder } from "@/lib/supabase-admin";
-import { apiError, bodyWithinLimit, clientIp, fetchWithTimeout, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, clientIp, fetchWithTimeout, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 
@@ -11,12 +11,16 @@ type PreferenceResponse = { id?: string; init_point?: string; sandbox_init_point
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 32_768)) return apiError("Solicitação muito grande.", 413, id, "body_too_large");
   const usage = rateLimit(`checkout:${clientIp(request)}`, 5, 15 * 60_000);
   if (!usage.allowed) return NextResponse.json({ error: "Muitas tentativas. Aguarde antes de tentar novamente.", code: "rate_limited", requestId: id }, { status: 429, headers: { "retry-after": String(usage.retryAfterSeconds) } });
-  let json: unknown;
-  try { json = await request.json(); } catch { return apiError("Dados inválidos.", 400, id, "invalid_json"); }
-  const parsed = parseSiteOrderInput(json);
+
+  const parsedBody = await readJsonBody<unknown>(request, 32_768);
+  if (!parsedBody.ok) {
+    return parsedBody.reason === "too_large"
+      ? apiError("Solicitação muito grande.", 413, id, "body_too_large")
+      : apiError("Dados inválidos.", 400, id, "invalid_json");
+  }
+  const parsed = parseSiteOrderInput(parsedBody.value);
   if (!parsed.ok) return apiError(parsed.error, 400, id, "invalid_order");
 
   const accessToken = process.env.MERCADO_PAGO_ACCESS_TOKEN;

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseCrmLeadInput, parseCrmLeadPatchInput } from "@/lib/crm";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { completeCrmFollowup, insertCrmLead, isCrmAdmin, listCrmLeads, updateCrmLead } from "@/lib/server/crm-store";
-import { apiError, bodyWithinLimit, clientIp, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, clientIp, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 import { isSupabaseServerConfigured } from "@/lib/server/supabase-env";
@@ -36,7 +36,6 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 16_384)) return apiError("Solicitação muito grande.", 413, id, "body_too_large");
 
   const auth = await authorizeAdmin(id);
   if ("response" in auth) return auth.response;
@@ -48,9 +47,9 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  let json: unknown;
-  try { json = await request.json(); }
-  catch { return apiError("Dados inválidos.", 400, id, "invalid_json"); }
+  const parsedBody = await readJsonBody<unknown>(request, 16_384);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Solicitação muito grande." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  const json = parsedBody.value;
 
   const parsed = parseCrmLeadPatchInput(json);
   if (!parsed.ok) return apiError(parsed.error, 400, id, "invalid_lead_update");
@@ -70,7 +69,6 @@ export async function PATCH(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 16_384)) return apiError("Solicitação muito grande.", 413, id, "body_too_large");
 
   const usage = rateLimit(`crm-lead:${clientIp(request)}`, 8, 30 * 60_000);
   if (!usage.allowed) {
@@ -80,9 +78,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let json: unknown;
-  try { json = await request.json(); }
-  catch { return apiError("Dados inválidos.", 400, id, "invalid_json"); }
+  const parsedBody = await readJsonBody<unknown>(request, 16_384);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Solicitação muito grande." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  const json = parsedBody.value;
 
   const parsed = parseCrmLeadInput(json);
   if (!parsed.ok) return apiError(parsed.error, 400, id, "invalid_lead");

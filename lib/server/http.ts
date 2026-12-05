@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
+import { normalizeRequestId } from "@/lib/server/request-id";
+
+export { readJsonBody } from "@/lib/server/request-body";
 
 export class HttpTimeoutError extends Error {
   constructor() { super("upstream_timeout"); }
 }
 
 export function requestId(request: NextRequest) {
-  return request.headers.get("x-request-id") || crypto.randomUUID();
+  return normalizeRequestId(request.headers.get("x-request-id"), () => crypto.randomUUID());
 }
 
 export function clientIp(request: NextRequest) {
@@ -19,9 +22,16 @@ export function isSameOrigin(request: NextRequest) {
   try { return new URL(origin).host === request.nextUrl.host; } catch { return false; }
 }
 
+/**
+ * Header-only preflight retained for legacy callers. New body-handling routes
+ * should use readJsonBody(), which enforces the limit against streamed bytes.
+ */
 export function bodyWithinLimit(request: NextRequest, bytes: number) {
-  const length = Number(request.headers.get("content-length") || 0);
-  return Number.isFinite(length) && length <= bytes;
+  const rawLength = request.headers.get("content-length");
+  if (rawLength === null) return true;
+  if (!/^\d+$/.test(rawLength)) return false;
+  const length = Number(rawLength);
+  return Number.isSafeInteger(length) && length <= bytes;
 }
 
 export function secureCompare(left: string | null, right: string) {
