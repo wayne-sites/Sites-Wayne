@@ -109,7 +109,7 @@ export function NexusNativeWorkbench({ projects }: { projects: Array<{ id: strin
         <h3>{result.valid === false ? "JSON inválido — diagnóstico salvo" : "Resultado salvo"}</h3>
         {result.valid === true && <p>JSON válido.</p>}
         <p>Artefato: <code>{result.artifactId}</code></p>
-        <pre tabIndex={0}>{result.text}</pre>
+        <pre>{result.text}</pre>
         <button type="button" onClick={download}>Baixar resultado</button>
       </div>}
     </div>

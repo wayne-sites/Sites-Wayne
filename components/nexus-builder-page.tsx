@@ -455,9 +455,10 @@ export function NexusBuilderPage() {
 
             <div className={styles.capabilityList}>
               {visibleCapabilities.map((item) => (
-                <label className={styles.capabilityItem} key={item.id}>
+                <div className={styles.capabilityItem} key={item.id}>
                   <input
                     type="checkbox"
+                    aria-label={`Selecionar ${item.label}`}
                     checked={selectedCapabilities.has(item.id)}
                     onChange={() => toggleCapability(item.id)}
                   />
@@ -465,15 +466,15 @@ export function NexusBuilderPage() {
                     <strong>{item.label}</strong>
                     <small>{item.category} • {item.description}</small>
                   </span>
-                </label>
+                </div>
               ))}
             </div>
           </section>
 
-          <label className={styles.capabilityItem}>
-            <input type="checkbox" checked={ownerReview} disabled={loading} onChange={event => setOwnerReview(event.target.checked)} />
+          <div className={styles.capabilityItem}>
+            <input type="checkbox" aria-label="Autorizar revisão interna pela Wayne" checked={ownerReview} disabled={loading} onChange={event => setOwnerReview(event.target.checked)} />
             <span><strong>Autorizar revisão interna pela Wayne</strong><small>Opcional. Autoriza o proprietário do Nexus a guardar o código gerado e criar uma versão revisada privada. Não publica nem transfere a titularidade do seu site. Requer login.</small></span>
-          </label>
+          </div>
           <button className={styles.generate} disabled={loading || brief.trim().length < 20}>
             {loading ? "Gerando projeto..." : `Criar com ${selectedCapabilities.size} módulos`}
           </button>

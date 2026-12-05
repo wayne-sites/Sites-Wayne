@@ -38,11 +38,7 @@ export function SearchDialog({ open, onOpenChange, className, children }: {
 
   return <dialog ref={dialogRef} className={`nexus-search-dialog ${className}`} aria-label="Busca global"
     onCancel={(event) => { event.preventDefault(); onOpenChange(false); }}
-    onClick={(event) => {
-      if (event.target !== event.currentTarget) return;
-      const rect = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onOpenChange(false);
-    }}>
+>
     {children}
   </dialog>;
 }

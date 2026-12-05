@@ -237,7 +237,7 @@ function CodePanel({ files }: { files: SourceFile[] }) {
             Copiar arquivo
           </Button>
         </div>
-        <pre tabIndex={0}>
+        <pre>
           <code>{selected?.codigoLuau}</code>
         </pre>
         <Message text={msg} />

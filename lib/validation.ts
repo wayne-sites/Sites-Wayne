@@ -5,8 +5,13 @@ export function isUuid(value: unknown): value is string {
 }
 
 export const BLOCKED_PATTERNS = [
-  /\\brm\\s+-rf\\b/i, /\\bformat\\b/i, /\\bshutdown\\b/i, /\\breg\\s+delete\\b/i,
-  /\\bdel\\s+/[sq]\\b/i, /\\bpowershell\\b/i, /\\bcmd(?:\\.exe)?\\b/i,
+  /\brm\s+-rf\b/i,
+  /\bformat\b/i,
+  /\bshutdown\b/i,
+  /\breg\s+delete\b/i,
+  /\bdel\s+\/[sq]\b/i,
+  /\bpowershell\b/i,
+  /\bcmd(?:\.exe)?\b/i,
 ];
 
 export function containsBlockedContent(text: string): boolean {
