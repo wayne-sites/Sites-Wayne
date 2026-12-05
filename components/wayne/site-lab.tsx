@@ -52,7 +52,7 @@ export function SiteLab({ initialRows, initialError }: { initialRows: Summary[];
       <label>Arquivo<select value={selected?.path || ""} onChange={e => setFile(e.target.value)}>{project.files.map(f => <option key={f.path}>{f.path}</option>)}</select></label>
       <div className="toolbar"><Button variant="outline" onClick={() => navigator.clipboard.writeText(selected?.content || "").then(() => setMessage("Arquivo copiado.")).catch(() => setMessage("Selecione o código para copiar."))}>Copiar arquivo</Button>
         <Button variant="outline" onClick={() => { const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `nexus-${version}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }}>Exportar versão JSON</Button></div>
-      <pre tabIndex={0} style={{ maxHeight: 400, overflow: "auto" }}><code>{selected?.content}</code></pre>
+      <pre role="textbox" aria-readonly="true" aria-label="Conteúdo do arquivo" tabIndex={0} style={{ maxHeight: 400, overflow: "auto" }}><code>{selected?.content}</code></pre>
     </section>}
   </Shell>;
 }
