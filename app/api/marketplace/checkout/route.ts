@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFeatureStatus } from "@/lib/server/features";
-import { apiError, bodyWithinLimit, clientIp, fetchWithTimeout, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, clientIp, fetchWithTimeout, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 import { createMarketplaceOrder, transitionMarketplaceOrder, updateMarketplaceOrder } from "@/lib/supabase-admin";
@@ -13,7 +13,6 @@ export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!getFeatureStatus("marketplace").ready) return apiError("O checkout ainda não foi ativado.", 503, id, "marketplace_disabled");
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 16_384)) return apiError("Solicitação muito grande.", 413, id, "body_too_large");
   const usage = rateLimit(`market-checkout:${clientIp(request)}`, 5, 15 * 60_000);
   if (!usage.allowed) return apiError("Muitas tentativas. Aguarde antes de tentar novamente.", 429, id, "rate_limited");
   const { accessToken } = await readSessionTokens();
@@ -22,7 +21,14 @@ export async function POST(request: NextRequest) {
   try { user = await getUserFromAccessToken(accessToken); }
   catch { return apiError("Sua sessão expirou. Entre novamente.", 401, id, "session_expired"); }
 
-  const body = await request.json().catch(() => ({})) as { items?: unknown };
+  const parsedBody = await readJsonBody<unknown>(request, 16_384);
+  if (!parsedBody.ok) {
+    return parsedBody.reason === "too_large"
+      ? apiError("Solicitação muito grande.", 413, id, "body_too_large")
+      : apiError("Carrinho inválido.", 400, id, "invalid_json");
+  }
+  if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) return apiError("Carrinho inválido.", 400, id, "invalid_cart");
+  const body = parsedBody.value as { items?: unknown };
   const parsedCart = parseMarketplaceCart(body.items);
   if (!parsedCart.ok) return apiError("Carrinho inválido.", 400, id, "invalid_cart");
   const items = parsedCart.items;
