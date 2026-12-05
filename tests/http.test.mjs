@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NextRequest } from "next/server";
-import { readJsonBody, requestId } from "../lib/server/http.ts";
+import { readJsonBody } from "../lib/server/request-body.ts";
+import { normalizeRequestId } from "../lib/server/request-id.ts";
 
 test("readJsonBody aceita JSON válido sem Content-Length", async () => {
   const request = new Request("https://sites-wayne.test/api/auth/login", {
@@ -50,23 +50,12 @@ test("readJsonBody rejeita JSON malformado e body vazio", async () => {
   assert.deepEqual(await readJsonBody(empty, 64), { ok: false, reason: "invalid_json" });
 });
 
-test("requestId preserva IDs curtos e seguros", () => {
-  const request = new NextRequest("https://sites-wayne.test/api", {
-    headers: { "x-request-id": "trace-01.abc:42" },
-  });
-
-  assert.equal(requestId(request), "trace-01.abc:42");
+test("normalizeRequestId preserva IDs curtos e seguros", () => {
+  assert.equal(normalizeRequestId("trace-01.abc:42", () => "generated"), "trace-01.abc:42");
 });
 
-test("requestId substitui valores inválidos e excessivamente longos", () => {
-  const request = new NextRequest("https://sites-wayne.test/api", {
-    headers: { "x-request-id": "bad id" },
-  });
-
-  assert.match(requestId(request), /^[0-9a-f-]{36}$/i);
-
-  const oversized = new NextRequest("https://sites-wayne.test/api", {
-    headers: { "x-request-id": "a".repeat(200) },
-  });
-  assert.match(requestId(oversized), /^[0-9a-f-]{36}$/i);
+test("normalizeRequestId substitui valores inválidos e excessivamente longos", () => {
+  assert.equal(normalizeRequestId("bad id", () => "generated"), "generated");
+  assert.equal(normalizeRequestId("a".repeat(200), () => "generated"), "generated");
+  assert.equal(normalizeRequestId(null, () => "generated"), "generated");
 });
