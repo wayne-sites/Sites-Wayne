@@ -69,7 +69,6 @@ export async function PATCH(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 16_384)) return apiError("Solicitação muito grande.", 413, id, "body_too_large");
 
   const usage = rateLimit(`crm-lead:${clientIp(request)}`, 8, 30 * 60_000);
   if (!usage.allowed) {
