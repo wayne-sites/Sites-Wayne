@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFeatureStatus } from "@/lib/server/features";
-import { apiError, bodyWithinLimit, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { getUserFromAccessToken, readSessionTokens } from "@/lib/supabase/auth";
 import { supabaseUserRequest } from "@/lib/supabase/rest";
 import type { WatchMediaType } from "@/lib/tmdb/types";
@@ -25,10 +25,13 @@ export async function GET() {
 async function mutate(request: NextRequest, remove: boolean) {
   const id = requestId(request);
   if (!getFeatureStatus("auth").ready) return apiError("Entre na sua conta para salvar títulos.", 401, id, "auth_required");
-  if (!isSameOrigin(request) || !bodyWithinLimit(request, 8_192)) return apiError("Solicitação inválida.", 400, id, "invalid_request");
+  if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
   const current = await session();
   if (!current) return apiError("Entre na sua conta para salvar títulos.", 401, id, "auth_required");
-  const body = await request.json().catch(() => ({})) as { id?: unknown; mediaType?: unknown; title?: unknown; posterUrl?: unknown };
+  const parsedBody = await readJsonBody<unknown>(request, 8_192);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Solicitação muito grande." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) return apiError("Dados inválidos.", 400, id, "invalid_json");
+  const body = parsedBody.value as { id?: unknown; mediaType?: unknown; title?: unknown; posterUrl?: unknown };
   const tmdbId = Number(body.id);
   const mediaType = body.mediaType === "movie" || body.mediaType === "tv" ? body.mediaType : null;
   const title = typeof body.title === "string" ? body.title.trim().slice(0, 200) : "";
