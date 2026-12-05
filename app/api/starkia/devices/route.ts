@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const id = requestId(request);
   if (!getFeatureStatus("starkia").ready) return apiError("Integração indisponível.", 503, id, "starkia_disabled");
-  if (!isSameOrigin(request) || !bodyWithinLimit(request, 4_096)) return apiError("Solicitação inválida.", 400, id, "invalid_request");
+  if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
   const user = await userSession();
   if (!user) return apiError("Sessão necessária.", 401, id, "auth_required");
   const parsedBody = await readJsonBody<unknown>(request, 4_096);
