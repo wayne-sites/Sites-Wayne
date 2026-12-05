@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseNexusWorkerJobCompletion } from "@/lib/nexus-worker-jobs";
 import { hashNexusWorkerToken, workerTokenFromAuthorization } from "@/lib/server/nexus-worker-auth";
 import { finishNexusWorkerJob } from "@/lib/server/nexus-worker-store";
-import { apiError, bodyWithinLimit, requestId } from "@/lib/server/http";
+import { apiError, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 
 export async function POST(request: NextRequest) {
   const id = requestId(request);
-  if (!bodyWithinLimit(request, 540_000)) return apiError("Resultado muito grande.", 413, id, "body_too_large");
 
   const token = workerTokenFromAuthorization(request.headers.get("authorization"));
   const tokenHash = token ? hashNexusWorkerToken(token) : null;
@@ -22,9 +21,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let json: unknown;
-  try { json = await request.json(); }
-  catch { return apiError("Dados inválidos.", 400, id, "invalid_json"); }
+  const parsedBody = await readJsonBody<unknown>(request, 540_000);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Resultado muito grande." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  const json = parsedBody.value;
 
   const parsed = parseNexusWorkerJobCompletion(json);
   if (!parsed.ok) return apiError("Resultado do job inválido.", 400, id, parsed.error);
