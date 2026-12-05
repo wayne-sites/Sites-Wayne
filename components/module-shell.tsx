@@ -45,7 +45,7 @@ export function ModuleShell({ active, eyebrow, title, description, children, act
         </div>
       </main>
       <nav className="mobile-nav" aria-label="Navegação móvel">{portalNavigation.slice(0,5).map((item) => <a className={active === item.href ? "active" : ""} href={item.href} key={item.href}><span>{item.icon}</span>{item.label === "Nexus IA" ? "IA" : item.label}</a>)}</nav>
-      <SearchDialog open={search} onOpenChange={setSearch} className="quick-search"><button aria-label="Fechar busca" onClick={() => setSearch(false)}>×</button><span>⌕</span><input aria-label="Buscar no Nexus" autoFocus value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Digite o que procura..."/><p>{searchQuery ? "Resultados" : "Atalhos rápidos"}</p><div>{quickResults.length ? quickResults.map((item) => <a href={item.href} key={item.href}><span>{item.icon}</span>{item.label}<i>→</i></a>) : <small>Nenhuma área encontrada.</small>}</div></SearchDialog>
+      <SearchDialog open={search} onOpenChange={setSearch} className="quick-search"><button aria-label="Fechar busca" onClick={() => setSearch(false)}>×</button><span>⌕</span><input aria-label="Buscar no Nexus" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Digite o que procura..."/><p>{searchQuery ? "Resultados" : "Atalhos rápidos"}</p><div>{quickResults.length ? quickResults.map((item) => <a href={item.href} key={item.href}><span>{item.icon}</span>{item.label}<i>→</i></a>) : <small>Nenhuma área encontrada.</small>}</div></SearchDialog>
     </div>
   );
 }
