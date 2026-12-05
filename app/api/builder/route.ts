@@ -5,7 +5,7 @@ import {
   normalizeBuilderCapabilities,
 } from "@/lib/builder/capabilities";
 import { extractBuilderHtml, extractBuilderJson, validateBuilderProject } from "@/lib/builder/manifest";
-import { bodyWithinLimit, clientIp, fetchWithTimeout, isSameOrigin, requestId } from "@/lib/server/http";
+import { clientIp, fetchWithTimeout, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 import { captureBuilderReview } from "@/lib/server/site-lab-store";
@@ -307,10 +307,6 @@ export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) {
     return NextResponse.json({ error: "Origem não autorizada.", requestId: id }, { status: 403 });
   }
-  if (!bodyWithinLimit(request, 35_000)) {
-    return NextResponse.json({ error: "Solicitação muito grande.", requestId: id }, { status: 413 });
-  }
-
   const configuredLimit = Number(process.env.BUILDER_FREE_DAILY_LIMIT || 4);
   const limit = Number.isFinite(configuredLimit) && configuredLimit > 0 ? Math.floor(configuredLimit) : 4;
   const usage = rateLimit(`builder:${clientIp(request)}`, limit, 86_400_000);
@@ -321,18 +317,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: {
+  const parsedBody = await readJsonBody<unknown>(request, 35_000);
+  if (!parsedBody.ok) return NextResponse.json({ error: parsedBody.reason === "too_large" ? "Solicitação muito grande." : "JSON inválido.", requestId: id }, { status: parsedBody.reason === "too_large" ? 413 : 400 });
+  if (!parsedBody.value || typeof parsedBody.value !== "object" || Array.isArray(parsedBody.value)) return NextResponse.json({ error: "JSON inválido.", requestId: id }, { status: 400 });
+  const body = parsedBody.value as {
     brief?: unknown;
     capabilities?: unknown;
     projectType?: unknown;
     visualStyle?: unknown;
     ownerReview?: unknown;
   };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "JSON inválido.", requestId: id }, { status: 400 });
-  }
 
   const brief = typeof body.brief === "string" ? body.brief.trim() : "";
   if (brief.length < 20 || brief.length > 4000) {
