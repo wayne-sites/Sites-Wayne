@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getAIProviderConfig } from "../lib/ai/config.ts";
+import { getAIProviderConfig, getAIProviderReadiness } from "../lib/ai/config.ts";
 
 const keys = [
   "AI_PROVIDER",
@@ -10,6 +10,7 @@ const keys = [
   "GROQ_API_KEY",
   "GROQ_API_URL",
   "GROQ_MODEL",
+  "CLIENT_KEY",
   "OLLAMA_OPENAI_URL",
   "OLLAMA_MODEL",
   "NODE_ENV",
@@ -88,6 +89,33 @@ test("provider sem credencial não finge estar configurado", { concurrency: fals
     clearAIEnv();
     process.env.AI_PROVIDER = "groq";
     assert.equal(getAIProviderConfig(), null);
+  } finally {
+    restoreEnv(before);
+  }
+});
+
+test("health readiness identifica Groq configurado sem expor a chave", { concurrency: false }, () => {
+  const before = snapshotEnv();
+  try {
+    clearAIEnv();
+    process.env.AI_PROVIDER = "groq";
+    process.env.GROQ_API_KEY = "test-only-secret";
+    assert.deepEqual(getAIProviderReadiness(), { status: "configured", provider: "groq" });
+  } finally {
+    restoreEnv(before);
+  }
+});
+
+test("health readiness distingue provedor ausente de configuração inválida", { concurrency: false }, () => {
+  const before = snapshotEnv();
+  try {
+    clearAIEnv();
+    assert.deepEqual(getAIProviderReadiness(), { status: "inactive", provider: null });
+
+    process.env.AI_PROVIDER = "groq";
+    process.env.GROQ_API_KEY = "test-only-secret";
+    process.env.GROQ_API_URL = "https://not-groq.example/v1/chat/completions";
+    assert.deepEqual(getAIProviderReadiness(), { status: "misconfigured", provider: null });
   } finally {
     restoreEnv(before);
   }
