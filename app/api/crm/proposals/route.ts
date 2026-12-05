@@ -3,7 +3,7 @@ import { parseCrmProposalCreateInput } from "@/lib/crm-proposals";
 import { getCurrentUser } from "@/lib/supabase/auth";
 import { isCrmAdmin } from "@/lib/server/crm-store";
 import { createCrmProposal, getCrmProposalById, listCrmProposals } from "@/lib/server/crm-proposals";
-import { apiError, bodyWithinLimit, isSameOrigin, requestId } from "@/lib/server/http";
+import { apiError, isSameOrigin, readJsonBody, requestId } from "@/lib/server/http";
 import { log } from "@/lib/server/logger";
 import { rateLimit } from "@/lib/server/rate-limit";
 
@@ -36,16 +36,15 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const id = requestId(request);
   if (!isSameOrigin(request)) return apiError("Origem não autorizada.", 403, id, "origin_denied");
-  if (!bodyWithinLimit(request, 32_768)) return apiError("Solicitação muito grande.", 413, id, "body_too_large");
   const auth = await authorizeAdmin(id);
   if ("response" in auth) return auth.response;
 
   const usage = rateLimit(`crm-proposal-create:${auth.user.id}`, 20, 30 * 60_000);
   if (!usage.allowed) return NextResponse.json({ error: "Muitas propostas em sequência. Aguarde um momento.", code: "rate_limited", requestId: id }, { status: 429, headers: { "retry-after": String(usage.retryAfterSeconds), "cache-control": "no-store" } });
 
-  let json: unknown;
-  try { json = await request.json(); }
-  catch { return apiError("Dados inválidos.", 400, id, "invalid_json"); }
+  const parsedBody = await readJsonBody<unknown>(request, 32_768);
+  if (!parsedBody.ok) return apiError(parsedBody.reason === "too_large" ? "Solicitação muito grande." : "Dados inválidos.", parsedBody.reason === "too_large" ? 413 : 400, id, parsedBody.reason === "too_large" ? "body_too_large" : "invalid_json");
+  const json = parsedBody.value;
   const parsed = parseCrmProposalCreateInput(json);
   if (!parsed.ok) return apiError(parsed.error, 400, id, "invalid_proposal");
 
