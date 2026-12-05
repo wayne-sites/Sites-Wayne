@@ -3,20 +3,24 @@ name: Nexus AI production smoke
 on:
   push:
     branches: [main]
+    paths:
+      - "app/api/ai/**"
+      - "lib/ai/**"
+      - ".github/workflows/ai-production-smoke.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   smoke:
-    if: contains(github.event.head_commit.message, '[ai-smoke]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Verify production Groq response
         shell: bash
         run: |
-          node <<'NODE'
+          node --input-type=module <<'NODE'
           const base = 'https://sites-wayne.vercel.app';
           const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -26,6 +30,10 @@ jobs:
                 headers: { 'cache-control': 'no-store' },
               });
               const status = statusResponse.ok ? await statusResponse.json() : null;
+
+              if (status?.code === 'invalid_provider_config') {
+                throw new Error('FATAL: invalid production AI provider configuration.');
+              }
 
               if (status?.configured === true && status?.provider === 'groq') {
                 const response = await fetch(`${base}/api/ai`, {
@@ -42,26 +50,30 @@ jobs:
 
                 const body = await response.json().catch(() => ({}));
                 if (!response.ok) {
-                  throw new Error(`POST /api/ai -> ${response.status}: ${body.error || 'unknown_error'}`);
+                  if (['provider_auth_failed', 'invalid_provider_config', 'ai_not_configured'].includes(body.code)) {
+                    throw new Error(`FATAL: production AI check failed (${body.code}).`);
+                  }
+                  throw new Error(`POST /api/ai -> ${response.status}: ${body.code || 'unknown_error'}`);
                 }
                 if (body.mode !== 'live' || typeof body.result !== 'string' || !body.result.trim()) {
-                  throw new Error('Resposta da IA não confirmou mode=live com conteúdo.');
+                  throw new Error('Production AI did not confirm a live response.');
                 }
 
                 console.log('NEXUS_AI_SMOKE_OK');
                 console.log(`provider=${status.provider}`);
                 console.log(`model=${status.model}`);
-                console.log(`result=${body.result.slice(0, 200)}`);
                 process.exit(0);
               }
 
-              console.log(`attempt=${attempt} provider ainda não pronto`);
+              console.log(`attempt=${attempt} provider not ready`);
             } catch (error) {
-              console.log(`attempt=${attempt} ${error instanceof Error ? error.message : String(error)}`);
+              const message = error instanceof Error ? error.message : String(error);
+              console.log(`attempt=${attempt} ${message}`);
+              if (message.startsWith('FATAL:')) process.exit(1);
             }
 
             await sleep(6000);
           }
 
-          throw new Error('Nexus AI production smoke não ficou verde dentro do tempo limite.');
+          throw new Error('Nexus AI production smoke did not become healthy within the retry window.');
           NODE
