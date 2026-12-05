@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { readJsonBody } from "@/lib/server/request-body";
 import { normalizeRequestId } from "@/lib/server/request-id";
 
 export { readJsonBody } from "@/lib/server/request-body";
