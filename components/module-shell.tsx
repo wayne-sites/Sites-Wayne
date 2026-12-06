@@ -13,7 +13,6 @@ export function ModuleShell({ active, eyebrow, title, description, children, act
   children: ReactNode;
   action?: ReactNode;
 }) {
-  const [light, setLight] = useState(true);
   const [search, setSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [account, setAccount] = useState<{ authenticated: boolean; name?: string } | null>(null);
@@ -24,7 +23,7 @@ export function ModuleShell({ active, eyebrow, title, description, children, act
   }, []);
   const quickResults = portalNavigation.slice(1).filter((item) => item.label.toLocaleLowerCase("pt-BR").includes(searchQuery.trim().toLocaleLowerCase("pt-BR")));
   return (
-    <div className="nexus-app module-app" data-theme={light ? "light" : "dark"}>
+    <div className="nexus-app module-app" data-theme="light">
       <aside className="module-sidebar">
         <a className="brand" href="/" aria-label={`${siteConfig.name} — início`}><span className="brand-mark"><i /><b /></span><span>{siteConfig.shortName}<small>BRASIL</small></span></a>
         <nav aria-label="Navegação principal">
@@ -37,7 +36,7 @@ export function ModuleShell({ active, eyebrow, title, description, children, act
         <header className="module-topbar">
           <a className="module-mobile-logo" href="/"><span className="brand-mark"><i /><b /></span><strong>NEXUS</strong></a>
           <button className="module-search" onClick={() => setSearch(true)}><span>⌕</span> Buscar no Nexus <kbd>Ctrl K</kbd></button>
-          <div><span className="online"><i /> Versão beta</span><button className="icon-button" aria-label="Alternar tema" onClick={() => setLight(!light)}>{light ? "☾" : "☼"}</button><a className="primary-small" href={account?.authenticated ? "/conta" : "/cadastro"}>{account?.authenticated ? "Minha conta" : "Criar conta"}</a></div>
+          <div><span className="online"><i /> Versão beta</span><a className="primary-small" href={account?.authenticated ? "/conta" : "/cadastro"}>{account?.authenticated ? "Minha conta" : "Criar conta"}</a></div>
         </header>
         <div className="module-content">
           <section className="module-hero"><div><span className="section-kicker">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>{action}</section>
