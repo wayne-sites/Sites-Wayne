@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   },
   description: siteConfig.description,
   applicationName: siteConfig.name,
-  keywords: ["Brasil", "inteligência artificial", "comunidades", "vídeos", "marketplace", "educação"],
+  keywords: ["Brasil", "projetos digitais", "criação de sites", "ferramentas", "automação", "educação"],
   openGraph: {
     title: siteConfig.name,
     description: siteConfig.description,
