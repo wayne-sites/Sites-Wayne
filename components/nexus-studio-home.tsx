@@ -22,26 +22,37 @@ type NexusProject = {
 
 type CreateResponse = { project?: NexusProject; error?: string };
 
-const creationCards: Array<{ type: ProjectType; label: string; icon: string; description: string; href?: string }> = [
-  { type: "website", label: "Website", icon: "◫", description: "Sites, landing pages, portais e SaaS.", href: "/builder" },
-  { type: "app", label: "App", icon: "▣", description: "Mobile, PWA e experiências instaláveis." },
-  { type: "software", label: "Software", icon: "⌘", description: "Sistemas web, desktop e ferramentas." },
-  { type: "ai", label: "AI", icon: "✦", description: "Copilotos, RAG, classificação e geração.", href: "/ia" },
-  { type: "agent", label: "Agent", icon: "◎", description: "Agentes com ferramentas, memória e gates." },
-  { type: "automation", label: "Automation", icon: "⚙", description: "Triggers, condições, ações e outputs.", href: "/automacoes" },
-  { type: "image", label: "Image", icon: "◇", description: "Imagens, logos, mockups e assets." },
-  { type: "video", label: "Video", icon: "▶", description: "Roteiro, assets, narração e edição." },
-  { type: "audio", label: "Audio", icon: "◖", description: "Narração, voz, podcast e sound design." },
-  { type: "presentation", label: "Presentation", icon: "▥", description: "Slides, narrativa e materiais executivos." },
-  { type: "document", label: "Document", icon: "▤", description: "PDF, DOCX, relatórios e documentação." },
-  { type: "spreadsheet", label: "Spreadsheet", icon: "▦", description: "Planilhas, modelos, fórmulas e dashboards." },
-  { type: "game", label: "Game", icon: "♢", description: "Roblox, Wayne Tree e protótipos.", href: "/studio/wayne/CodeGenerator" },
-  { type: "database", label: "Database", icon: "◉", description: "Schemas, relações, RLS e migrations." },
-  { type: "api", label: "API", icon: "⇄", description: "REST, webhooks, RPC e integrações." },
-  { type: "business", label: "Business", icon: "↗", description: "Produto, vendas, monetização e operação.", href: "/solucoes-corporativas" },
+const creationCards: Array<{ type: ProjectType; label: string; code: string; description: string; href?: string }> = [
+  { type: "website", label: "Site", code: "01", description: "Sites institucionais, lojas, portais e páginas de venda.", href: "/builder" },
+  { type: "app", label: "Aplicativo", code: "02", description: "Aplicações web, mobile e experiências instaláveis." },
+  { type: "software", label: "Software", code: "03", description: "Sistemas, painéis internos e ferramentas." },
+  { type: "ai", label: "IA e modelos", code: "04", description: "Recursos inteligentes, classificação e geração.", href: "/ia" },
+  { type: "agent", label: "Agente", code: "05", description: "Fluxos com ferramentas, memória e etapas de aprovação." },
+  { type: "automation", label: "Automação", code: "06", description: "Rotinas, condições, integrações e resultados.", href: "/automacoes" },
+  { type: "image", label: "Imagem", code: "07", description: "Identidade visual, ilustrações e materiais gráficos." },
+  { type: "video", label: "Vídeo", code: "08", description: "Roteiros, narração, edição e materiais de apoio." },
+  { type: "audio", label: "Áudio", code: "09", description: "Narração, voz, podcast e desenho de som." },
+  { type: "presentation", label: "Apresentação", code: "10", description: "Apresentações comerciais e materiais executivos." },
+  { type: "document", label: "Documento", code: "11", description: "Relatórios, propostas e documentação." },
+  { type: "spreadsheet", label: "Planilha", code: "12", description: "Modelos, cálculos e organização de dados." },
+  { type: "game", label: "Jogo", code: "13", description: "Jogos, protótipos e experiências interativas.", href: "/studio/wayne/CodeGenerator" },
+  { type: "database", label: "Banco de dados", code: "14", description: "Estrutura, relações e controle de acesso." },
+  { type: "api", label: "API", code: "15", description: "Serviços, webhooks e integrações." },
+  { type: "business", label: "Negócio", code: "16", description: "Produto, vendas, processos e operação.", href: "/solucoes-corporativas" },
 ];
 
 const creationModes = ["SIMPLE", "PRO", "DEVELOPER", "DESIGNER", "AUTOMATION", "BUSINESS", "AGENT"] as const;
+const modeLabels: Record<(typeof creationModes)[number], string> = {
+  SIMPLE: "Essencial",
+  PRO: "Avançado",
+  DEVELOPER: "Desenvolvimento",
+  DESIGNER: "Design",
+  AUTOMATION: "Automação",
+  BUSINESS: "Negócios",
+  AGENT: "Agente",
+};
+const projectTypeLabels: Record<string, string> = Object.fromEntries(creationCards.map((card) => [card.type, card.label]));
+const projectStatusLabels = { draft: "Rascunho", active: "Ativo", archived: "Arquivado" } as const;
 
 function projectNameFromBrief(brief: string) {
   const first = brief.trim().split(/[.!?\n]/)[0]?.trim() || "Projeto Nexus";
@@ -103,14 +114,14 @@ export function NexusStudioHome({
   return (
     <div className={styles.studio}>
       <section className={styles.createPanel}>
-        {wayneOwner && <p><Link href="/studio/wayne/SiteLab">WAYNE privado → Laboratório de sites, Vault e Jarvis OS</Link></p>}
+        {wayneOwner && <p className={styles.ownerLink}><Link href="/studio/wayne/SiteLab">Área privada WAYNE <span>→</span></Link></p>}
         <div className={styles.panelHeader}>
           <div>
-            <span className={styles.kicker}>UNIVERSAL CREATION ENGINE</span>
-            <h2>O que você quer criar?</h2>
-            <p>Escolha um tipo ou simplesmente descreva. O projeto vira uma primitive persistente do Nexus Core.</p>
+            <span className={styles.kicker}>ESPAÇO DE TRABALHO / NOVO PROJETO</span>
+            <h2>O que vamos construir?</h2>
+            <p>Escolha uma categoria ou descreva o resultado que precisa. O projeto fica salvo na sua conta para você continuar depois.</p>
           </div>
-          <span className={coreReady ? styles.ready : styles.pending}>{coreReady ? "CORE ONLINE" : "SCHEMA PENDENTE"}</span>
+          <span className={coreReady ? styles.ready : styles.pending}>{coreReady ? "BASE DISPONÍVEL" : "BASE INDISPONÍVEL"}</span>
         </div>
 
         <div className={styles.cards}>
@@ -120,8 +131,9 @@ export function NexusStudioHome({
               key={card.type}
               className={selectedType === card.type ? styles.selectedCard : styles.card}
               onClick={() => setSelectedType((current) => current === card.type ? null : card.type)}
+              aria-pressed={selectedType === card.type}
             >
-              <span>{card.icon}</span>
+              <span>{card.code}</span>
               <strong>{card.label}</strong>
               <small>{card.description}</small>
             </button>
@@ -129,45 +141,53 @@ export function NexusStudioHome({
         </div>
 
         <form className={styles.commandBox} onSubmit={createProject}>
-          <div className={styles.modeRow}>
-            {creationModes.map((item) => <button type="button" key={item} className={mode === item ? styles.activeMode : ""} onClick={() => setMode(item)}>{item}</button>)}
-          </div>
+          <label className={styles.briefLabel} htmlFor="nexus-project-brief">DESCREVA O PROJETO</label>
           <textarea
+            id="nexus-project-brief"
             value={brief}
             onChange={(event) => setBrief(event.target.value)}
             maxLength={5000}
-            placeholder="Ex.: Crie uma plataforma para restaurantes aceitarem pedidos online, com painel, pagamentos e automações..."
+            placeholder="Descreva o que deseja construir, para quem será feito e qual problema precisa resolver..."
           />
+          <div className={styles.modeRow} aria-label="Modo de criação">
+            <span>ABORDAGEM</span>
+            {creationModes.map((item) => (
+              <button type="button" key={item} className={mode === item ? styles.activeMode : ""} onClick={() => setMode(item)} aria-pressed={mode === item}>
+                {modeLabels[item]}
+              </button>
+            ))}
+          </div>
           <div className={styles.commandFooter}>
-            <span>{selectedCard ? `${selectedCard.icon} ${selectedCard.label}` : "✦ classificação automática"}</span>
-            <button type="submit" disabled={brief.trim().length < 10 || loading}>{loading ? "CRIANDO..." : "+ CRIAR"}</button>
+            <span>{selectedCard ? `Categoria: ${selectedCard.label}` : "Categoria definida automaticamente"}</span>
+            <button type="submit" disabled={brief.trim().length < 10 || loading}>{loading ? "CRIANDO..." : "CRIAR PROJETO"}</button>
           </div>
         </form>
 
-        {error && <div className={styles.error}>{error}</div>}
+        {error && <div className={styles.error} role="alert">{error}</div>}
         {created && (
-          <div className={styles.created}>
-            <div><span>PROJECT</span><strong>{created.name}</strong><small>{created.project_type} • {created.status} • {created.id.slice(0, 8).toUpperCase()}</small></div>
-            {selectedCard?.href && (wayneOwner || selectedCard.type !== "game") && <Link href={`${selectedCard.href}?project=${encodeURIComponent(created.id)}`}>ABRIR MOTOR <span>→</span></Link>}
+          <div className={styles.created} role="status">
+            <div><span>PROJETO CRIADO</span><strong>{created.name}</strong><small>{projectTypeLabels[created.project_type] || "Outro"} · {projectStatusLabels[created.status]} · {created.id.slice(0, 8).toUpperCase()}</small></div>
+            {selectedCard?.href && (wayneOwner || selectedCard.type !== "game") && <Link href={`${selectedCard.href}?project=${encodeURIComponent(created.id)}`}>Abrir ferramenta <span>→</span></Link>}
           </div>
         )}
       </section>
 
       <section className={styles.projectSection}>
-        <div className={styles.sectionHeader}><div><span className={styles.kicker}>CREATOR WORKSPACE</span><h2>Projetos persistentes</h2></div><strong>{projects.length}</strong></div>
+        <div className={styles.sectionHeader}><div><span className={styles.kicker}>HISTÓRICO DA CONTA</span><h2>Seus projetos</h2></div><strong>{projects.length}</strong></div>
         {projects.length ? (
           <div className={styles.projectGrid}>
             {projects.slice(0, 12).map((project) => (
               <article key={project.id}>
-                <span>{project.project_type.toUpperCase()}</span>
-                <h3>{project.name}</h3>{wayneOwner && project.project_type === "game" && <Link href="/studio/wayne">Abrir WAYNE Manager →</Link>}
-                <p>{project.description || "Projeto Nexus sem descrição."}</p>
-                <footer><small>{project.artifacts?.length || 0} artefatos</small><code>{project.id.slice(0, 8)}</code></footer>
+                <span>{projectTypeLabels[project.project_type] || "Outro"}</span>
+                <h3>{project.name}</h3>
+                {wayneOwner && project.project_type === "game" && <Link href="/studio/wayne">Abrir WAYNE Manager →</Link>}
+                <p>{project.description || "Este projeto ainda não possui descrição."}</p>
+                <footer><small>{project.artifacts?.length || 0} arquivos</small><code>{project.id.slice(0, 8)}</code></footer>
               </article>
             ))}
           </div>
         ) : (
-          <div className={styles.empty}><strong>Nenhum projeto persistente ainda.</strong><p>Crie o primeiro projeto acima. O histórico deixa de depender apenas do navegador.</p></div>
+          <div className={styles.empty}><strong>Nenhum projeto salvo ainda.</strong><p>Crie o primeiro projeto acima. Ele ficará disponível no histórico da sua conta.</p></div>
         )}
       </section>
 
