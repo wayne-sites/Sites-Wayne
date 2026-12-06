@@ -129,7 +129,7 @@ export function NexusHome() {
               </div>
               <div className={styles.heroNote}>
                 <span className={styles.noteIndex}>Nº 01</span>
-                <p><strong>Feito para tirar projetos do papel.</strong><small>Sem métricas cenográficas. Sem atalhos fictícios.</small></p>
+                <p><strong>Feito para tirar projetos do papel.</strong><small>Planeje, construa e acompanhe cada etapa.</small></p>
               </div>
             </div>
 
