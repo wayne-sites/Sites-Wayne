@@ -1,36 +1,39 @@
 # NEXUS Design Contract
 
-Este arquivo é o contrato visual e editorial para pessoas e agentes que alteram o Nexus Brasil. Ele transforma identidade em regras verificáveis; não substitui teste com usuários nem revisão humana.
+Este arquivo define a identidade visual e editorial do Nexus Brasil. A prioridade é clareza, personalidade e utilidade — não parecer uma demonstração de tecnologia.
 
 ## Direção
 
-- A experiência deve parecer um centro operacional brasileiro: precisa, ambiciosa e confiável.
+- O Nexus deve parecer um produto digital construído com intenção, não um template genérico de IA.
+- A identidade é editorial e operacional: conteúdo claro, navegação previsível, hierarquia forte e detalhes gráficos discretos.
+- A tecnologia deve aparecer no que o produto faz, não em efeitos decorativos.
 - Evidência vem antes de espetáculo. Não publicar usuários, vendas, avaliações, cursos ou integrações fictícias.
 - Uma página deve possuir uma ação principal clara. Ações secundárias não podem competir com ela.
-- Gradientes, brilho e transparência são acentos, não identidade automática.
+- Gradientes, brilho, transparência e animações não são a identidade visual; evitar por padrão.
 - Reutilizar componentes existentes antes de criar uma nova linguagem visual.
 
 ## Sistema visual
 
-- Fundo principal: `#07080d`; superfícies: `#11131b` e `#151824`.
-- Texto principal: `#f4f5fa`; texto secundário: `#8c92a6`.
-- Roxo `#7357ff` representa o Nexus; ciano `#27ddf3` sinaliza ação, tecnologia e progresso.
-- Verde indica somente estado positivo real; amarelo indica atenção; vermelho indica erro ou risco.
+- Fundo principal claro e quente: `#f1f0eb`; superfícies: `#fbfaf7` e `#ffffff`.
+- Texto principal: `#20221f`; texto secundário: `#777a73`; bordas: `#deded6`.
+- Terracota `#b84d31` é o acento principal. Verde aparece apenas em estados positivos reais; amarelo em atenção; vermelho em erro ou risco.
 - Tipografia padrão: Geist/Inter/system. Não adicionar fonte sem ganho legível e licença verificada.
-- Bordas são discretas e estruturais. Arredondamento padrão entre 8 e 14 px; círculos ficam para avatares e estados.
+- Bordas discretas e estruturais; arredondamento contido entre 3 e 8 px. Reservar formas circulares para indicadores e avatares.
+- Não usar esferas luminosas, painéis flutuantes decorativos, gráficos cenográficos, contadores fictícios ou pilhas de avatares ilustrativos.
 
 ## Composição
 
 - Começar por objetivo, prova/estado e ação; depois detalhes.
 - Limitar cada seção a uma ideia dominante.
 - Preservar ritmo vertical e alinhamento em grade. Evitar cartões repetidos sem hierarquia.
-- Interfaces de trabalho usam painéis planos; efeitos decorativos ficam concentrados no hero ou em uma única peça visual.
+- Interfaces de trabalho usam painéis planos; efeitos decorativos devem ser raros e funcionais.
 - Mobile não é redução mecânica: CTA, progresso e conteúdo essencial aparecem antes de detalhes.
 
 ## Copy
 
 - Escrever em português brasileiro, com verbos concretos e consequências claras.
-- Evitar “revolucione”, “transforme sua presença”, “renda automática” e superlativos sem evidência.
+- Evitar slogans vazios, superlativos sem evidência e excesso de jargão em inglês.
+- Não colocar “IA” no centro da comunicação quando o valor entregue é organização, criação ou execução.
 - Diferenciar explicitamente: publicado, beta, em preparação, indisponível e planejado.
 - Preço, prazo, prova e estatística precisam ter origem verificável.
 
