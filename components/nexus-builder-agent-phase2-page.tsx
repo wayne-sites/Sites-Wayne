@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ModuleShell } from "@/components/module-shell";
 import { BUILDER_CAPABILITIES } from "@/lib/builder/capabilities";
 import type { AgentPlan } from "@/lib/builder/agent-plan";
@@ -121,6 +121,7 @@ export function NexusBuilderAgentPhase2Page() {
   const [previewMode, setPreviewMode] = useState<PreviewMode>("desktop");
   const [publication, setPublication] = useState<PublishStatus | null>(null);
   const [publicationCredential, setPublicationCredential] = useState<BuilderPublicationCredential | null>(null);
+  const [sessionRestoreDone, setSessionRestoreDone] = useState(false);
 
   const checks = useMemo(() => auditProject(project), [project]);
   const auditPassed = checks.filter(([, ok]) => ok).length;
@@ -132,7 +133,7 @@ export function NexusBuilderAgentPhase2Page() {
   const previewDone = publication?.status === "preview_ready";
   const publicationResumable = shouldResumeBuilderPublication(publicationCredential, publication?.status);
 
-  async function followPublication(id: string, token: string, isActive: () => boolean = () => true) {
+  const followPublication = useCallback(async (id: string, token: string, isActive: () => boolean = () => true) => {
     setStage("publishing");
     for (let attempt = 0; attempt < 100; attempt += 1) {
       await delay(attempt === 0 ? 1000 : 5000);
@@ -165,7 +166,7 @@ export function NexusBuilderAgentPhase2Page() {
       setStage("ready");
       setError("O job continua ativo. Use “Acompanhar PR + Preview” para retomar o acompanhamento sem criar outro job.");
     }
-  }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -184,13 +185,14 @@ export function NexusBuilderAgentPhase2Page() {
         setError(caught instanceof Error ? caught.message : "Não foi possível retomar o acompanhamento do Preview.");
       });
     }
+    setSessionRestoreDone(true);
 
     return () => { active = false; };
-  }, []);
+  }, [followPublication]);
 
   async function runAgent(event: FormEvent) {
     event.preventDefault();
-    if (working || publicationResumable || brief.trim().length < 20) return;
+    if (working || !sessionRestoreDone || publicationResumable || brief.trim().length < 20) return;
     setError(""); setPlan(null); setProject(null); setPublication(null); setPublicationCredential(null); persistPublicationCredential(null); setSelectedPath(""); setStage("planning");
     try {
       const planResponse = await fetch("/api/builder/plan", {
@@ -299,7 +301,7 @@ export function NexusBuilderAgentPhase2Page() {
             placeholder="Ex.: crie um site premium para uma academia em Belo Horizonte, focado em planos, horários e captação de contatos..." />
           <div className={styles.counter}>{brief.length}/4000</div>
           <div className={styles.examples}>{examples.map((example) => <button type="button" key={example} onClick={() => setBrief(example)}>{example}</button>)}</div>
-          <button className={styles.run} type="submit" disabled={working || publicationResumable || brief.trim().length < 20}>{working ? "Agent trabalhando..." : publicationResumable ? "Aguardando Preview atual" : "Executar pipeline"}</button>
+          <button className={styles.run} type="submit" disabled={working || !sessionRestoreDone || publicationResumable || brief.trim().length < 20}>{!sessionRestoreDone ? "Recuperando sessão..." : working ? "Agent trabalhando..." : publicationResumable ? "Aguardando Preview atual" : "Executar pipeline"}</button>
           {project && <button className={styles.run} style={{ marginTop: 9 }} type="button" onClick={publishPreview} disabled={working || (!publicationResumable && (score < 80 || previewDone))}>
             {previewDone ? "Preview concluído" : publicationResumable ? "Acompanhar PR + Preview" : "Criar PR + Preview"}
           </button>}
