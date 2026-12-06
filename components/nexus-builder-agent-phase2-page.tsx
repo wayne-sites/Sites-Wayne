@@ -1,10 +1,11 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ModuleShell } from "@/components/module-shell";
 import { BUILDER_CAPABILITIES } from "@/lib/builder/capabilities";
 import type { AgentPlan } from "@/lib/builder/agent-plan";
 import type { BuilderProject } from "@/lib/builder/manifest";
+import { parseBuilderPublicationCredential, shouldResumeBuilderPublication, type BuilderPublicationCredential } from "@/lib/builder/publication-session";
 import styles from "./nexus-builder-agent-page.module.css";
 
 type Stage = "idle" | "planning" | "generating" | "auditing" | "ready" | "publishing" | "error" | "blocked";
@@ -20,6 +21,8 @@ type BuildResponse = {
   generationPath?: string;
 };
 type PublishStart = { id?: string; token?: string; status?: JobStatus; publishSlug?: string; error?: string };
+const PUBLICATION_STORAGE_KEY = "nexus-builder-agent-phase2-publication";
+
 type PublishStatus = {
   id: string;
   status: JobStatus;
@@ -95,6 +98,16 @@ function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function persistPublicationCredential(credential: BuilderPublicationCredential | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (credential) sessionStorage.setItem(PUBLICATION_STORAGE_KEY, JSON.stringify(credential));
+    else sessionStorage.removeItem(PUBLICATION_STORAGE_KEY);
+  } catch {
+    // The current page can still track the job when session storage is unavailable.
+  }
+}
+
 export function NexusBuilderAgentPhase2Page() {
   const [brief, setBrief] = useState("");
   const [stage, setStage] = useState<Stage>("idle");
@@ -107,6 +120,7 @@ export function NexusBuilderAgentPhase2Page() {
   const [selectedPath, setSelectedPath] = useState("");
   const [previewMode, setPreviewMode] = useState<PreviewMode>("desktop");
   const [publication, setPublication] = useState<PublishStatus | null>(null);
+  const [publicationCredential, setPublicationCredential] = useState<BuilderPublicationCredential | null>(null);
 
   const checks = useMemo(() => auditProject(project), [project]);
   const auditPassed = checks.filter(([, ok]) => ok).length;
@@ -116,11 +130,68 @@ export function NexusBuilderAgentPhase2Page() {
   const working = stage === "planning" || stage === "generating" || stage === "auditing" || stage === "publishing";
   const githubDone = publication?.status === "ci_passed" || publication?.status === "preview_ready";
   const previewDone = publication?.status === "preview_ready";
+  const publicationResumable = shouldResumeBuilderPublication(publicationCredential, publication?.status);
+
+  async function followPublication(id: string, token: string, isActive: () => boolean = () => true) {
+    setStage("publishing");
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      await delay(attempt === 0 ? 1000 : 5000);
+      if (!isActive()) return;
+
+      const statusResponse = await fetch(`/api/builder/jobs/${id}`, {
+        headers: { "x-builder-job-token": token }, cache: "no-store",
+      });
+      const status = await statusResponse.json() as PublishStatus & { error?: string };
+      if (!statusResponse.ok) throw new Error(status.error || "Não foi possível acompanhar o job.");
+      if (!isActive()) return;
+
+      setPublication(status);
+      if (status.status === "preview_ready") {
+        setStage("ready");
+        setPublicationCredential(null);
+        persistPublicationCredential(null);
+        return;
+      }
+      if (status.status === "failed") {
+        setStage("ready");
+        setPublicationCredential(null);
+        persistPublicationCredential(null);
+        setError(status.errorMessage || "O worker não concluiu o Preview.");
+        return;
+      }
+    }
+
+    if (isActive()) {
+      setStage("ready");
+      setError("O job continua ativo. Use “Acompanhar PR + Preview” para retomar o acompanhamento sem criar outro job.");
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    let credential: BuilderPublicationCredential | null = null;
+    try {
+      credential = parseBuilderPublicationCredential(sessionStorage.getItem(PUBLICATION_STORAGE_KEY));
+    } catch {
+      credential = null;
+    }
+
+    if (credential) {
+      setPublicationCredential(credential);
+      void followPublication(credential.id, credential.token, () => active).catch((caught) => {
+        if (!active) return;
+        setStage("ready");
+        setError(caught instanceof Error ? caught.message : "Não foi possível retomar o acompanhamento do Preview.");
+      });
+    }
+
+    return () => { active = false; };
+  }, []);
 
   async function runAgent(event: FormEvent) {
     event.preventDefault();
-    if (working || brief.trim().length < 20) return;
-    setError(""); setPlan(null); setProject(null); setPublication(null); setSelectedPath(""); setStage("planning");
+    if (working || publicationResumable || brief.trim().length < 20) return;
+    setError(""); setPlan(null); setProject(null); setPublication(null); setPublicationCredential(null); persistPublicationCredential(null); setSelectedPath(""); setStage("planning");
     try {
       const planResponse = await fetch("/api/builder/plan", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brief }),
@@ -170,8 +241,25 @@ export function NexusBuilderAgentPhase2Page() {
   }
 
   async function publishPreview() {
-    if (!project || !plan || working || score < 80) return;
-    setError(""); setPublication(null); setStage("publishing");
+    if (working) return;
+    setError("");
+
+    // A non-terminal job must be resumed with its existing capability token.
+    // Never enqueue a second job simply because the previous poll timed out.
+    if (publicationResumable && publicationCredential) {
+      try {
+        await followPublication(publicationCredential.id, publicationCredential.token);
+      } catch (caught) {
+        setStage("ready");
+        setError(caught instanceof Error ? caught.message : "Falha ao retomar o Preview.");
+      }
+      return;
+    }
+
+    if (!project || !plan || score < 80) return;
+    setPublication(null);
+    setStage("publishing");
+
     try {
       const response = await fetch("/api/builder/publish", {
         method: "POST",
@@ -183,21 +271,12 @@ export function NexusBuilderAgentPhase2Page() {
       });
       const started = await response.json() as PublishStart;
       if (!response.ok || !started.id || !started.token) throw new Error(started.error || "Não foi possível enfileirar o Preview.");
-      setPublication({ id: started.id, status: started.status || "queued" });
 
-      for (let attempt = 0; attempt < 100; attempt += 1) {
-        await delay(attempt === 0 ? 1000 : 5000);
-        const statusResponse = await fetch(`/api/builder/jobs/${started.id}`, {
-          headers: { "x-builder-job-token": started.token }, cache: "no-store",
-        });
-        const status = await statusResponse.json() as PublishStatus & { error?: string };
-        if (!statusResponse.ok) throw new Error(status.error || "Não foi possível acompanhar o job.");
-        setPublication(status);
-        if (status.status === "preview_ready") { setStage("ready"); return; }
-        if (status.status === "failed") throw new Error(status.errorMessage || "O worker não concluiu o Preview.");
-      }
-      setStage("ready");
-      setError("O job continua ativo. O PR será processado pelo worker agendado; mantenha esta página aberta para acompanhar.");
+      const credential = { id: started.id, token: started.token };
+      setPublicationCredential(credential);
+      persistPublicationCredential(credential);
+      setPublication({ id: started.id, status: started.status || "queued" });
+      await followPublication(started.id, started.token);
     } catch (caught) {
       setStage("ready");
       setError(caught instanceof Error ? caught.message : "Falha ao criar o Preview.");
@@ -220,9 +299,12 @@ export function NexusBuilderAgentPhase2Page() {
             placeholder="Ex.: crie um site premium para uma academia em Belo Horizonte, focado em planos, horários e captação de contatos..." />
           <div className={styles.counter}>{brief.length}/4000</div>
           <div className={styles.examples}>{examples.map((example) => <button type="button" key={example} onClick={() => setBrief(example)}>{example}</button>)}</div>
-          <button className={styles.run} type="submit" disabled={working || brief.trim().length < 20}>{working ? "Agent trabalhando..." : "Executar pipeline"}</button>
-          {project && <button className={styles.run} style={{ marginTop: 9 }} type="button" onClick={publishPreview} disabled={working || score < 80 || previewDone}>
-            {previewDone ? "Preview concluído" : publication ? "Acompanhar PR + Preview" : "Criar PR + Preview"}
+          <button className={styles.run} type="submit" disabled={working || publicationResumable || brief.trim().length < 20}>{working ? "Agent trabalhando..." : publicationResumable ? "Aguardando Preview atual" : "Executar pipeline"}</button>
+          {project && <button className={styles.run} style={{ marginTop: 9 }} type="button" onClick={publishPreview} disabled={working || (!publicationResumable && (score < 80 || previewDone))}>
+            {previewDone ? "Preview concluído" : publicationResumable ? "Acompanhar PR + Preview" : "Criar PR + Preview"}
+          </button>}
+          {!project && publicationResumable && <button className={styles.run} style={{ marginTop: 9 }} type="button" onClick={publishPreview} disabled={working}>
+            Acompanhar PR + Preview
           </button>}
           {error && <p className={styles.error}>{error}</p>}
         </form>
@@ -239,7 +321,13 @@ export function NexusBuilderAgentPhase2Page() {
           </div>
           <p className={styles.stage}>{stageLabel(stage, publication)}</p>
 
-          {!plan && !project && <div className={styles.empty}><div><strong>Agent aguardando missão</strong><p>A Fase 2 termina em PR + Preview, nunca em merge automático.</p></div></div>}
+          {!plan && !project && !publication && <div className={styles.empty}><div><strong>Agent aguardando missão</strong><p>A Fase 2 termina em PR + Preview, nunca em merge automático.</p></div></div>}
+          {!plan && !project && publication && <section className={styles.gate}>
+            <h3>Publicação em andamento</h3>
+            <div><span className={styles.gateWarn}>↻</span><p><strong>{publication.projectName || "Projeto Nexus"}</strong><small>Job {publication.id} · status: {publication.status}</small></p></div>
+            {publication.prUrl && <div><span className={styles.gateOk}>✓</span><p><strong>Pull request</strong><a className={styles.backLink} href={publication.prUrl} target="_blank" rel="noreferrer">Abrir PR #{publication.prNumber}</a></p></div>}
+            {publication.previewUrl && <div><span className={styles.gateOk}>✓</span><p><strong>Vercel Preview</strong><a className={styles.backLink} href={publication.previewUrl} target="_blank" rel="noreferrer">Abrir Preview</a></p></div>}
+          </section>}
 
           {plan && <section className={styles.plan}>
             <div className={styles.sectionHead}><div><small>PLANO</small><h2>{plan.projectName}</h2></div><span>{plan.readiness.canGenerate ? "✓ gerável" : "⚠ bloqueado"}</span></div>
