@@ -2,8 +2,8 @@ export const siteConfig = {
   name: "NEXUS BRASIL",
   shortName: "NEXUS",
   description:
-    "O ecossistema digital brasileiro para descobrir, criar, aprender, vender e crescer.",
-  slogan: "Tudo que move você, conectado.",
+    "Um ambiente digital para organizar projetos, acessar ferramentas e desenvolver soluções.",
+  slogan: "Projetos em movimento.",
 } as const;
 
 export const portalNavigation = [

@@ -10,8 +10,8 @@ import { isWayneOwner } from "@/lib/server/wayne-owner";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: "Nexus Studio — Universal Creation Engine",
-  description: "Workspace persistente para projetos e artefatos do Nexus Brasil.",
+  title: "Nexus Studio — Espaço de projetos",
+  description: "Organize projetos, arquivos e execuções em um espaço de trabalho persistente.",
   robots: { index: false, follow: false },
 };
 
@@ -34,9 +34,9 @@ export default async function NexusStudioPage() {
   return (
     <ModuleShell
       active="/studio"
-      eyebrow="NEXUS CORE • CREATOR WORKSPACE"
-      title="Uma infraestrutura. Milhares de tipos de criação."
-      description="PROJECT, ARTIFACT, TOOL, EXECUTION, INTEGRATION e DEPLOYMENT formam a base persistente do Universal Creation Engine."
+      eyebrow="NEXUS STUDIO / ESPAÇO DE TRABALHO"
+      title="Seus projetos, em um só lugar."
+      description="Crie um projeto, mantenha os arquivos organizados e retome o trabalho sem perder o histórico."
       action={<Link className="primary-button" href="/builder">ABRIR BUILDER <span>→</span></Link>}
     >
       <NexusStudioHome initialProjects={projects} coreReady={coreReady} pairingEnabled={pairingEnabled} wayneOwner={wayneOwner} />
