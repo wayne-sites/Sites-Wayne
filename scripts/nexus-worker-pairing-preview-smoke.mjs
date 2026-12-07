@@ -155,6 +155,12 @@ async function run() {
       throw new Error(`nexus_worker_lifecycle_heartbeat_status_${heartbeat.response.status}`);
     }
 
+    const reuse = await gatewayJson(gateway, "", "pair", { code: pairingCode });
+    if (reuse.response.status !== 401 || reuse.body?.error !== "pairing_invalid") {
+      throw new Error(`nexus_worker_lifecycle_pair_reuse_not_blocked_${reuse.response.status}`);
+    }
+
+
     const projectRows = await restJson(
       url,
       key,
