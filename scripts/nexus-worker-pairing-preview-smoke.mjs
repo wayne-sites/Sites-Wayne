@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { executeWorkerCapability } from "../workers/nexus-worker/runtime.mjs";
 
 const TOKEN_PATTERN = /^nxw1_[A-Za-z0-9_-]{43}$/;
@@ -49,10 +49,11 @@ async function gatewayJson(gateway, token, action, payload) {
   return { response, body: await response.json().catch(() => ({})) };
 }
 
-async function cleanup(url, key, ownerUserId, workspaceId) {
+async function cleanup(url, key, ownerUserId, workspaceId, authUserId) {
   const headers = { ...secretHeaders(key), prefer: "return=minimal" };
   let workspaceClean = true;
   let pairingClean = true;
+  let authUserClean = true;
 
   if (!workspaceId && ownerUserId) {
     const query = new URL(`${url}/rest/v1/nexus_workspaces`);
@@ -80,7 +81,15 @@ async function cleanup(url, key, ownerUserId, workspaceId) {
     pairingClean = response.ok;
   }
 
-  if (!workspaceClean || !pairingClean) {
+  if (authUserId) {
+    const response = await fetch(`${url}/auth/v1/admin/users/${authUserId}`, {
+      method: "DELETE",
+      headers,
+    });
+    authUserClean = response.ok;
+  }
+
+  if (!workspaceClean || !pairingClean || !authUserClean) {
     throw new Error("nexus_worker_lifecycle_preview_smoke_cleanup_failed");
   }
 }
@@ -98,7 +107,8 @@ async function run() {
   const gateway = `${url}/functions/v1/nexus-worker-gateway`;
   const commit = (process.env.VERCEL_GIT_COMMIT_SHA || "preview").slice(0, 8);
   const suffix = randomBytes(4).toString("hex");
-  const ownerUserId = randomUUID();
+  let ownerUserId = "";
+  let authUserId = "";
   const workerName = `Nexus E2E ${commit}-${suffix}`;
   const pairingCode = `nxp1_${randomBytes(12).toString("base64url")}`;
   const projectSlug = `nexus-e2e-${commit}-${suffix}`;
@@ -112,6 +122,24 @@ async function run() {
   let failure = null;
 
   try {
+    const temporaryEmail = `nexus-e2e-${suffix}@invalid.example`;
+    const temporaryPassword = randomBytes(32).toString("base64url");
+    const authCreate = await fetch(`${url}/auth/v1/admin/users`, {
+      method: "POST",
+      headers: secretHeaders(key),
+      body: JSON.stringify({
+        email: temporaryEmail,
+        password: temporaryPassword,
+        email_confirm: true,
+        user_metadata: { source: "nexus-worker-lifecycle-preview-smoke" },
+      }),
+    });
+    await requireOk(authCreate, "nexus_worker_lifecycle_create_temporary_user");
+    const createdUser = await authCreate.json();
+    authUserId = typeof createdUser?.id === "string" ? createdUser.id : "";
+    ownerUserId = authUserId;
+    if (!ownerUserId) throw new Error("nexus_worker_lifecycle_temporary_user_id_missing");
+
     const createPairing = await restJson(
       url,
       key,
@@ -274,7 +302,7 @@ async function run() {
   } finally {
     token = "";
     try {
-      await cleanup(url, key, ownerUserId, workspaceId);
+      await cleanup(url, key, ownerUserId, workspaceId, authUserId);
     } catch (error) {
       const cleanupError = error instanceof Error ? error : new Error("nexus_worker_lifecycle_cleanup_failed");
       failure = failure ? new Error(`${failure.message}; ${cleanupError.message}`) : cleanupError;
