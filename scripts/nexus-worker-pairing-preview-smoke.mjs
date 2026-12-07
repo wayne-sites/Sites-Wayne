@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { executeWorkerCapability } from "../workers/nexus-worker/runtime.mjs";
 
 const TOKEN_PATTERN = /^nxw1_[A-Za-z0-9_-]{43}$/;
 const PAIRING_PATTERN = /^nxp1_[A-Za-z0-9_-]{16}$/;
@@ -21,124 +22,261 @@ async function requireOk(response, label) {
   return response;
 }
 
-async function cleanup(url, key, pairingId, workerName, ownerUserId) {
+async function restJson(url, key, path, options = {}) {
+  const response = await fetch(`${url}/rest/v1/${path}`, {
+    ...options,
+    headers: {
+      ...secretHeaders(key),
+      ...(options.headers || {}),
+    },
+    cache: "no-store",
+  });
+  await requireOk(response, options.label || "nexus_preview_smoke_rest");
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+async function gatewayJson(gateway, token, action, payload) {
+  const response = await fetch(gateway, {
+    method: "POST",
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      "content-type": "application/json",
+      accept: "application/json",
+    },
+    body: JSON.stringify({ action, ...(payload === undefined ? {} : { payload }) }),
+  });
+  return { response, body: await response.json().catch(() => ({})) };
+}
+
+async function cleanup(url, key, ownerUserId, workspaceId) {
   const headers = { ...secretHeaders(key), prefer: "return=minimal" };
-  let workerClean = true;
+  let workspaceClean = true;
   let pairingClean = true;
 
-  if (workerName && ownerUserId) {
-    const workerUrl = new URL(`${url}/rest/v1/nexus_workers`);
-    workerUrl.searchParams.set("name", `eq.${workerName}`);
-    workerUrl.searchParams.set("created_by", `eq.${ownerUserId}`);
-    const response = await fetch(workerUrl, { method: "DELETE", headers });
-    workerClean = response.ok;
+  if (!workspaceId && ownerUserId) {
+    const query = new URL(`${url}/rest/v1/nexus_workspaces`);
+    query.searchParams.set("select", "id");
+    query.searchParams.set("owner_user_id", `eq.${ownerUserId}`);
+    query.searchParams.set("slug", "eq.default");
+    query.searchParams.set("limit", "1");
+    const lookup = await fetch(query, { headers, cache: "no-store" });
+    if (!lookup.ok) throw new Error(`lifecycle_smoke_cleanup_workspace_lookup_${lookup.status}`);
+    const rows = await lookup.json();
+    workspaceId = Array.isArray(rows) ? rows[0]?.id || "" : "";
   }
 
-  if (pairingId) {
+  if (workspaceId) {
+    const workspaceUrl = new URL(`${url}/rest/v1/nexus_workspaces`);
+    workspaceUrl.searchParams.set("id", `eq.${workspaceId}`);
+    const response = await fetch(workspaceUrl, { method: "DELETE", headers });
+    workspaceClean = response.ok;
+  }
+
+  if (ownerUserId) {
     const pairingUrl = new URL(`${url}/rest/v1/nexus_worker_pairings`);
-    pairingUrl.searchParams.set("id", `eq.${pairingId}`);
+    pairingUrl.searchParams.set("owner_user_id", `eq.${ownerUserId}`);
     const response = await fetch(pairingUrl, { method: "DELETE", headers });
     pairingClean = response.ok;
   }
 
-  if (!workerClean || !pairingClean) throw new Error("pairing_preview_smoke_cleanup_failed");
+  if (!workspaceClean || !pairingClean) {
+    throw new Error("nexus_worker_lifecycle_preview_smoke_cleanup_failed");
+  }
 }
 
 async function run() {
   if (process.env.VERCEL_ENV !== "preview") {
-    console.log("NEXUS_PAIRING_PREVIEW_SMOKE_SKIPPED");
+    console.log("NEXUS_WORKER_LIFECYCLE_PREVIEW_SMOKE_SKIPPED");
     return;
   }
 
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
   const key = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-  if (!url || !key) throw new Error("pairing_preview_smoke_supabase_not_configured");
+  if (!url || !key) throw new Error("nexus_worker_lifecycle_preview_smoke_supabase_not_configured");
 
   const gateway = `${url}/functions/v1/nexus-worker-gateway`;
   const commit = (process.env.VERCEL_GIT_COMMIT_SHA || "preview").slice(0, 8);
-  const workerName = `Nexus Preview Smoke ${commit}-${randomBytes(3).toString("hex")}`;
+  const suffix = randomBytes(4).toString("hex");
+  const ownerUserId = randomUUID();
+  const workerName = `Nexus E2E ${commit}-${suffix}`;
   const pairingCode = `nxp1_${randomBytes(12).toString("base64url")}`;
-  if (!PAIRING_PATTERN.test(pairingCode)) throw new Error("pairing_preview_smoke_code_invalid");
+  const projectSlug = `nexus-e2e-${commit}-${suffix}`;
 
-  let ownerUserId = "";
-  let pairingId = "";
+  if (!PAIRING_PATTERN.test(pairingCode)) throw new Error("nexus_worker_lifecycle_pairing_code_invalid");
+
+  let workspaceId = "";
+  let projectId = "";
+  let jobId = "";
   let token = "";
   let failure = null;
 
   try {
-    const workspaceResponse = await requireOk(await fetch(`${url}/rest/v1/nexus_workspaces?select=owner_user_id&order=created_at.asc&limit=1`, {
-      headers: secretHeaders(key),
-      cache: "no-store",
-    }), "pairing_preview_smoke_owner");
-    const workspaces = await workspaceResponse.json();
-    ownerUserId = Array.isArray(workspaces) && typeof workspaces[0]?.owner_user_id === "string" ? workspaces[0].owner_user_id : "";
-    if (!ownerUserId) throw new Error("pairing_preview_smoke_owner_missing");
-
-    const createResponse = await requireOk(await fetch(`${url}/rest/v1/rpc/nexus_create_worker_pairing`, {
-      method: "POST",
-      headers: secretHeaders(key),
-      body: JSON.stringify({
-        p_owner_user_id: ownerUserId,
-        p_name: workerName,
-        p_platform: "other",
-        p_code_hash: sha256(pairingCode),
-        p_ttl_seconds: 120,
-      }),
-    }), "pairing_preview_smoke_create");
-    const created = await createResponse.json();
-    pairingId = typeof created?.pairing_id === "string" ? created.pairing_id : "";
-    if (!pairingId) throw new Error("pairing_preview_smoke_pairing_id_missing");
-
-    const pairResponse = await requireOk(await fetch(gateway, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ action: "pair", payload: { code: pairingCode } }),
-    }), "pairing_preview_smoke_pair");
-    if (pairResponse.status !== 201) throw new Error(`pairing_preview_smoke_pair_status_${pairResponse.status}`);
-    const paired = await pairResponse.json();
-    token = typeof paired?.credential?.token === "string" ? paired.credential.token : "";
-    if (!TOKEN_PATTERN.test(token)) throw new Error("pairing_preview_smoke_token_invalid");
-
-    const heartbeatResponse = await requireOk(await fetch(gateway, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        accept: "application/json",
+    const createPairing = await restJson(
+      url,
+      key,
+      "rpc/nexus_create_worker_pairing",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          p_owner_user_id: ownerUserId,
+          p_name: workerName,
+          p_platform: "other",
+          p_code_hash: sha256(pairingCode),
+          p_ttl_seconds: 120,
+        }),
+        label: "nexus_worker_lifecycle_create_pairing",
       },
-      body: JSON.stringify({
-        action: "heartbeat",
-        payload: {
-          protocolVersion: "1",
-          name: workerName,
-          platform: "other",
-          tools: ["nexus-json", "nexus-markdown"],
-          capabilities: ["data.json.validate", "document.markdown.inspect"],
-          resources: { cpuCores: 1, ramMb: 128, gpu: false, gpuName: null },
-        },
-      }),
-    }), "pairing_preview_smoke_heartbeat");
-    if (heartbeatResponse.status !== 200) throw new Error(`pairing_preview_smoke_heartbeat_status_${heartbeatResponse.status}`);
-
-    const reuseResponse = await fetch(gateway, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ action: "pair", payload: { code: pairingCode } }),
-    });
-    const reuseBody = await reuseResponse.json().catch(() => ({}));
-    if (reuseResponse.status !== 401 || reuseBody?.error !== "pairing_invalid") {
-      throw new Error(`pairing_preview_smoke_reuse_not_blocked_${reuseResponse.status}`);
+    );
+    if (typeof createPairing?.pairing_id !== "string") {
+      throw new Error("nexus_worker_lifecycle_pairing_id_missing");
     }
 
-    console.log("NEXUS_PAIRING_PREVIEW_SMOKE_OK pair=201 heartbeat=200 reuse=401");
+    const pair = await gatewayJson(gateway, "", "pair", { code: pairingCode });
+    if (pair.response.status !== 201) {
+      throw new Error(`nexus_worker_lifecycle_pair_status_${pair.response.status}`);
+    }
+    token = typeof pair.body?.credential?.token === "string" ? pair.body.credential.token : "";
+    if (!TOKEN_PATTERN.test(token)) throw new Error("nexus_worker_lifecycle_token_invalid");
+
+    const workerId = typeof pair.body?.worker?.worker_id === "string" ? pair.body.worker.worker_id : "";
+    workspaceId = typeof pair.body?.worker?.workspace_id === "string" ? pair.body.worker.workspace_id : "";
+    if (!workerId || !workspaceId) throw new Error("nexus_worker_lifecycle_worker_context_missing");
+
+    const heartbeat = await gatewayJson(gateway, token, "heartbeat", {
+      protocolVersion: "1",
+      name: workerName,
+      platform: "other",
+      tools: ["nexus-json"],
+      capabilities: ["data.json.validate"],
+      resources: { cpuCores: 1, ramMb: 128, gpu: false, gpuName: null },
+    });
+    if (heartbeat.response.status !== 200) {
+      throw new Error(`nexus_worker_lifecycle_heartbeat_status_${heartbeat.response.status}`);
+    }
+
+    const projectRows = await restJson(
+      url,
+      key,
+      "nexus_projects?select=id",
+      {
+        method: "POST",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify([{
+          workspace_id: workspaceId,
+          name: `Nexus Preview E2E ${suffix}`,
+          slug: projectSlug,
+          description: "Disposable project used only by the isolated Nexus Preview lifecycle smoke test.",
+          project_type: "software",
+          status: "draft",
+          stack: [],
+          metadata: { source: "nexus-worker-lifecycle-preview-smoke", commit },
+        }]),
+        label: "nexus_worker_lifecycle_create_project",
+      },
+    );
+    projectId = Array.isArray(projectRows) && typeof projectRows[0]?.id === "string" ? projectRows[0].id : "";
+    if (!projectId) throw new Error("nexus_worker_lifecycle_project_id_missing");
+
+    const enqueue = await restJson(
+      url,
+      key,
+      "rpc/nexus_enqueue_worker_job",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          p_owner_user_id: ownerUserId,
+          p_project_id: projectId,
+          p_capability: "data.json.validate",
+          p_input: { text: JSON.stringify({ nexus: true, preview: true }) },
+          p_zero_cost_mode: true,
+        }),
+        label: "nexus_worker_lifecycle_enqueue",
+      },
+    );
+    jobId = typeof enqueue?.job_id === "string" ? enqueue.job_id : "";
+    if (!jobId || enqueue?.status !== "queued" || enqueue?.tool_id !== "nexus-json") {
+      throw new Error("nexus_worker_lifecycle_enqueue_invalid");
+    }
+
+    const claim = await gatewayJson(gateway, token, "claim");
+    if (claim.response.status !== 200 || claim.body?.job?.job_id !== jobId) {
+      throw new Error(`nexus_worker_lifecycle_claim_mismatch_${claim.response.status}`);
+    }
+
+    const claimed = claim.body.job;
+    const output = executeWorkerCapability(claimed.capability, claimed.input);
+    if (!output.valid || output.rootType !== "object") {
+      throw new Error("nexus_worker_lifecycle_runtime_output_invalid");
+    }
+
+    const finishPayload = {
+      jobId: claimed.job_id,
+      leaseId: claimed.lease_id,
+      status: "succeeded",
+      output,
+    };
+    const finish = await gatewayJson(gateway, token, "finish", finishPayload);
+    if (finish.response.status !== 200 || finish.body?.job?.status !== "succeeded") {
+      throw new Error(`nexus_worker_lifecycle_finish_status_${finish.response.status}`);
+    }
+
+    const toolRunId = typeof finish.body?.job?.tool_run_id === "string" ? finish.body.job.tool_run_id : "";
+    const artifactId = typeof finish.body?.job?.artifact_id === "string" ? finish.body.job.artifact_id : "";
+    if (!toolRunId || !artifactId) throw new Error("nexus_worker_lifecycle_lineage_missing");
+
+    const replay = await gatewayJson(gateway, token, "finish", finishPayload);
+    if (replay.response.status !== 409 || replay.body?.error !== "job_lease_invalid") {
+      throw new Error(`nexus_worker_lifecycle_replay_not_blocked_${replay.response.status}`);
+    }
+
+    const [jobs, toolRuns, artifacts, audit] = await Promise.all([
+      restJson(url, key, `nexus_jobs?select=id,status,tool_run_id,artifact_id,output&id=eq.${jobId}`),
+      restJson(url, key, `nexus_tool_runs?select=id,status,tool_id,input,output&id=eq.${toolRunId}`),
+      restJson(url, key, `nexus_artifacts?select=id,kind,path,content_json,metadata&id=eq.${artifactId}`),
+      restJson(url, key, `nexus_audit_logs?select=action,status,metadata&project_id=eq.${projectId}&order=created_at.asc`),
+    ]);
+
+    if (!Array.isArray(jobs) || jobs.length !== 1
+      || jobs[0].status !== "succeeded"
+      || jobs[0].tool_run_id !== toolRunId
+      || jobs[0].artifact_id !== artifactId
+      || jobs[0].output?.valid !== true) {
+      throw new Error("nexus_worker_lifecycle_job_persistence_invalid");
+    }
+    if (!Array.isArray(toolRuns) || toolRuns.length !== 1
+      || toolRuns[0].status !== "succeeded"
+      || toolRuns[0].tool_id !== "nexus-json"
+      || toolRuns[0].output?.valid !== true) {
+      throw new Error("nexus_worker_lifecycle_tool_run_invalid");
+    }
+    if (!Array.isArray(artifacts) || artifacts.length !== 1
+      || artifacts[0].kind !== "dataset"
+      || artifacts[0].metadata?.runtime !== "worker"
+      || artifacts[0].metadata?.job_id !== jobId
+      || artifacts[0].content_json?.valid !== true) {
+      throw new Error("nexus_worker_lifecycle_artifact_invalid");
+    }
+    const auditActions = new Set(Array.isArray(audit) ? audit.map((entry) => entry.action) : []);
+    for (const action of ["worker.job.queued", "worker.job.claimed", "worker.job.finished"]) {
+      if (!auditActions.has(action)) throw new Error(`nexus_worker_lifecycle_audit_missing_${action}`);
+    }
+
+    console.log("NEXUS_WORKER_LIFECYCLE_PREVIEW_SMOKE_OK pair=201 heartbeat=200 enqueue=queued claim=200 finish=200 lineage=tool_run+artifact audit=3 replay=409 runtime=real cleanup=pending");
   } catch (error) {
-    failure = error instanceof Error ? error : new Error("pairing_preview_smoke_failed");
+    failure = error instanceof Error ? error : new Error("nexus_worker_lifecycle_preview_smoke_failed");
   } finally {
     token = "";
-    await cleanup(url, key, pairingId, workerName, ownerUserId);
+    try {
+      await cleanup(url, key, ownerUserId, workspaceId);
+    } catch (error) {
+      const cleanupError = error instanceof Error ? error : new Error("nexus_worker_lifecycle_cleanup_failed");
+      failure = failure ? new Error(`${failure.message}; ${cleanupError.message}`) : cleanupError;
+    }
   }
 
   if (failure) throw failure;
+  console.log("NEXUS_WORKER_LIFECYCLE_PREVIEW_SMOKE_CLEANUP_OK");
 }
 
 await run();
