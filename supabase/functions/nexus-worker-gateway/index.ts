@@ -59,7 +59,22 @@ async function rpc(name: string, args: Record<string, unknown>) {
     body: JSON.stringify(args),
   });
 
-  if (!response.ok) throw new Error(`rpc_${response.status}_${name}`);
+  if (!response.ok) {
+    const rawError = await response.text();
+    let details: Record<string, unknown> = {};
+    try {
+      const parsed = rawError ? JSON.parse(rawError) : {};
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        details = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Keep the client-facing response generic; parsing is only for status mapping.
+    }
+    const errorText = [details.code, details.message, details.details, details.hint]
+      .filter((value): value is string => typeof value === "string")
+      .join(" ");
+    throw new Error(`rpc_${name}_${errorText || `http_${response.status}`}`);
+  }
   const text = await response.text();
   return text ? JSON.parse(text) : null;
 }
