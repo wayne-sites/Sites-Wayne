@@ -1,6 +1,5 @@
 -- Shared, atomic quotas for bearer-authenticated Nexus worker gateway actions.
--- The Edge Function sends only the SHA-256 credential hash; raw worker tokens
--- are never persisted in this table or included in the audit metadata.
+-- Only validated credentials can consume quota; raw tokens are never persisted.
 begin;
 
 create table public.nexus_worker_rate_limits (
@@ -17,6 +16,29 @@ revoke all on table public.nexus_worker_rate_limits from public, anon, authentic
 grant select, insert, update, delete on table public.nexus_worker_rate_limits to service_role;
 grant select on table public.nexus_worker_credentials to service_role;
 
+create or replace function public.nexus_worker_credential_is_active(
+  p_token_hash text
+) returns boolean
+language sql
+security invoker
+set search_path = ''
+as $fn$
+  select
+    p_token_hash is not null
+    and p_token_hash ~ '^[0-9a-f]{64}$'
+    and exists (
+      select 1
+      from public.nexus_worker_credentials credential
+      where credential.token_hash = p_token_hash
+        and credential.revoked_at is null
+    );
+$fn$;
+
+revoke execute on function public.nexus_worker_credential_is_active(text)
+  from public, anon, authenticated;
+grant execute on function public.nexus_worker_credential_is_active(text)
+  to service_role;
+
 create or replace function public.nexus_consume_worker_rate_limit(
   p_credential_hash text,
   p_action text,
@@ -30,7 +52,7 @@ create or replace function public.nexus_consume_worker_rate_limit(
 language plpgsql
 security invoker
 set search_path = ''
-as $$
+as $fn$
 declare
   v_now timestamptz := pg_catalog.clock_timestamp();
   v_window_started_at timestamptz;
@@ -90,46 +112,18 @@ begin
     ),
     v_request_count;
 end;
-$$;
+$fn$;
 
 revoke execute on function public.nexus_consume_worker_rate_limit(text, text, integer, integer)
   from public, anon, authenticated;
 grant execute on function public.nexus_consume_worker_rate_limit(text, text, integer, integer)
   to service_role;
 
-
-create or replace function public.nexus_worker_credential_is_active(
-  p_token_hash text
-) returns boolean
-language sql
-security invoker
-set search_path = ''
-as $
-  select
-    p_token_hash is not null
-    and p_token_hash ~ '^[0-9a-f]{64}
-  'Fixed-window atomic quotas for Nexus worker gateway actions; stores only credential hashes and action counters.';
-comment on function public.nexus_consume_worker_rate_limit(text, text, integer, integer) is
-  'Atomically consumes a per-worker, per-action request quota and returns allowed, retry_after_seconds and request_count. Service role only.';
-
-commit;
-
-    and exists (
-      select 1
-      from public.nexus_worker_credentials credential
-      where credential.token_hash = p_token_hash
-        and credential.revoked_at is null
-    );
-$;
-
-revoke execute on function public.nexus_worker_credential_is_active(text)
-  from public, anon, authenticated;
-grant execute on function public.nexus_worker_credential_is_active(text)
-  to service_role;
-
 comment on table public.nexus_worker_rate_limits is
-  'Fixed-window atomic quotas for Nexus worker gateway actions; stores only credential hashes and action counters.';
+  'Fixed-window atomic quotas for validated Nexus worker credentials; stores only credential hashes and action counters.';
+comment on function public.nexus_worker_credential_is_active(text) is
+  'Checks an active worker credential by SHA-256 hash. Service role only.';
 comment on function public.nexus_consume_worker_rate_limit(text, text, integer, integer) is
-  'Atomically consumes a per-worker, per-action request quota and returns allowed, retry_after_seconds and request_count. Service role only.';
+  'Atomically consumes a per-worker, per-action request quota. Service role only.';
 
 commit;
