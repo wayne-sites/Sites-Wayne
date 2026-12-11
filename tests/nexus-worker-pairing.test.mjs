@@ -73,8 +73,9 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.match(migration, /nexus_worker_credential_is_active/i);
   assert.ok(migration.includes("as $fn$"));
   assert.ok(migration.includes("$fn$;"));
-  assert.ok(migration.includes("p_token_hash ~ '^[0-9a-f]{64}
+  assert.ok(migration.includes("p_token_hash ~ '^[0-9a-f]{64}$'"));
   assert.match(migration, /credential\.revoked_at is null/i);
+  assert.doesNotMatch(migration, /as \$\s/);
   assert.ok(migration.includes("LEAST(current_window.request_count + 1, p_limit + 1)"));
 });
 
