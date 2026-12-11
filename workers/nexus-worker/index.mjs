@@ -99,7 +99,8 @@ function gatewayAction(path) {
   throw new Error("worker_gateway_path_unsupported");
 }
 
-async function api(path, init = {}) {
+async function api(path, init = {}, options = {}) {
+  const allowDuringShutdown = options.allowDuringShutdown === true;
   let url;
   let body = init.body;
 
@@ -129,7 +130,7 @@ async function api(path, init = {}) {
 
   let response;
   while (true) {
-    if (stopping) throw new WorkerStoppingError();
+    if (stopping && !allowDuringShutdown) throw new WorkerStoppingError();
     response = await fetch(url, {
       ...requestInit,
       signal: AbortSignal.timeout(15000),
@@ -140,7 +141,11 @@ async function api(path, init = {}) {
       ? Math.max(1, Math.min(86400, Math.ceil(retryValue)))
       : 5;
     console.warn(`[NEXUS] gateway rate limit; retrying in ${retrySeconds}s`);
-    if (!(await waitWhileRunning(retrySeconds * 1000))) throw new WorkerStoppingError();
+    if (allowDuringShutdown) {
+      await sleep(retrySeconds * 1000);
+    } else if (!(await waitWhileRunning(retrySeconds * 1000))) {
+      throw new WorkerStoppingError();
+    }
   }
 
   const text = await response.text();
@@ -195,7 +200,7 @@ function validateClaim(job) {
   return job;
 }
 
-async function finish(job, status, output, error) {
+async function finish(job, status, output, error, options = {}) {
   return api("/api/nexus/workers/jobs/finish", {
     method: "POST",
     body: JSON.stringify({
@@ -205,7 +210,7 @@ async function finish(job, status, output, error) {
       output,
       error,
     }),
-  });
+  }, options);
 }
 
 async function processOneJob() {
@@ -217,7 +222,7 @@ async function processOneJob() {
 
   try {
     const output = executeWorkerCapability(job.capability, job.input);
-    await finish(job, "succeeded", output, null);
+    await finish(job, "succeeded", output, null, { allowDuringShutdown: true });
     console.log(`[NEXUS] job ${job.job_id} concluído`);
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 5000) : "worker_execution_failed";
