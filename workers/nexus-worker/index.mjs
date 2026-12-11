@@ -110,7 +110,6 @@ async function api(path, init = {}) {
     ...init,
     method: "POST",
     body,
-    signal: AbortSignal.timeout(15000),
     headers: {
       authorization: `Bearer ${config.token}`,
       "content-type": "application/json",
@@ -120,7 +119,10 @@ async function api(path, init = {}) {
 
   let response;
   while (true) {
-    response = await fetch(url, requestInit);
+    response = await fetch(url, {
+      ...requestInit,
+      signal: AbortSignal.timeout(15000),
+    });
     if (response.status !== 429) break;
     const retryValue = Number(response.headers.get("retry-after") || "5");
     const retrySeconds = Number.isFinite(retryValue)
