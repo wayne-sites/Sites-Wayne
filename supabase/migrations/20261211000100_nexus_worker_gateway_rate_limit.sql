@@ -39,7 +39,7 @@ begin
   if p_credential_hash is null or p_credential_hash !~ '^[0-9a-f]{64}$' then
     raise exception 'invalid_worker_rate_limit_hash';
   end if;
-  if p_action not in ('heartbeat', 'claim', 'finish') then
+  if p_action is null or p_action not in ('heartbeat', 'claim', 'finish') then
     raise exception 'invalid_worker_rate_limit_action';
   end if;
   if p_limit is null or p_limit < 1 or p_limit > 10000 then
@@ -72,7 +72,7 @@ begin
     end,
     request_count = case
       when current_window.window_started_at <= v_now - v_window_interval then 1
-      else pg_catalog.least(current_window.request_count + 1, p_limit + 1)
+      else LEAST(current_window.request_count + 1, p_limit + 1)
     end,
     updated_at = v_now
   returning window_started_at, request_count
@@ -81,12 +81,10 @@ begin
   return query
   select
     v_request_count <= p_limit,
-    pg_catalog.greatest(
+    GREATEST(
       1,
       pg_catalog.ceil(
-        pg_catalog.extract(
-          epoch from (v_window_started_at + v_window_interval - v_now)
-        )
+        EXTRACT(epoch from (v_window_started_at + v_window_interval - v_now))
       )::integer
     ),
     v_request_count;
