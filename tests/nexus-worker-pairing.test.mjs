@@ -42,7 +42,7 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "finish", 1200, 3600'));
 
   const authCheck = gateway.indexOf('rpc("nexus_worker_credential_is_active"');
-  const heartbeatLimit = gateway.indexOf('enforceWorkerRateLimit(tokenHash, "heartbeat", 120, 3600');
+  const heartbeatLimit = gateway.indexOf('enforceWorkerRateLimit(tokenHash, "heartbeat", 600, 3600');
   const heartbeatRpc = gateway.indexOf('rpc("nexus_worker_heartbeat"');
   const claimLimit = gateway.indexOf('enforceWorkerRateLimit(tokenHash, "claim", 2400, 3600');
   const claimRpc = gateway.indexOf('rpc("nexus_worker_claim_job"');
@@ -57,7 +57,11 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.match(gateway, /"retry-after"/);
   assert.match(worker, /response\.status !== 429/);
   assert.match(worker, /response\.headers\.get\("retry-after"\)/);
-  assert.match(worker, /await sleep\(retrySeconds \* 1000\)/);
+  assert.match(worker, /await waitWhileRunning\(retrySeconds \* 1000\)/);
+  assert.match(worker, /class WorkerStoppingError extends Error/);
+  assert.match(worker, /if \(stopping\) throw new WorkerStoppingError\(\)/);
+  assert.match(worker, /await waitWhileRunning\(config\.claimIntervalMs\)/);
+  assert.match(worker, /error instanceof WorkerStoppingError/);
   assert.ok(gateway.includes("p_credential_hash: credentialHash"));
   assert.ok(!gateway.includes("p_credential_hash: token"));
 
