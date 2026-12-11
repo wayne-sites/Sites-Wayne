@@ -127,11 +127,6 @@ test("launchers aceitam pairing sem persistir codigo", async () => {
   assert.equal(value.security.pairingCodeStoredByLauncher, false);
   assert.equal(value.security.pairingMaxTtlSeconds, 600);
 });
-"));
-  assert.doesNotMatch(migration, /as \$\s/);
-  assert.match(migration, /credential\.revoked_at is null/i);
-  assert.ok(migration.includes("LEAST(current_window.request_count + 1, p_limit + 1)"));
-});
 
 test("migration de pairing e invoker-only, one-time e limitada a 10 minutos", async () => {
   const sql = await readFile(new URL("../supabase/migrations/20260909213000_nexus_worker_pairing_v1.sql", import.meta.url), "utf8");
