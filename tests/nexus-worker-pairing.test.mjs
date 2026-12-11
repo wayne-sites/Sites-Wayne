@@ -60,7 +60,7 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.match(worker, /response\.headers\.get\("retry-after"\)/);
   assert.match(worker, /await waitWhileRunning\(retrySeconds \* 1000\)/);
   assert.match(worker, /class WorkerStoppingError extends Error/);
-  assert.match(worker, /if \(stopping\) throw new WorkerStoppingError\(\)/);
+  assert.match(worker, /if \(stopping && !allowDuringShutdown\) throw new WorkerStoppingError\(\)/);
   assert.match(worker, /await waitWhileRunning\(config\.claimIntervalMs\)/);
   assert.match(worker, /error instanceof WorkerStoppingError/);
   assert.match(worker, /allowDuringShutdown = options\.allowDuringShutdown === true/);
