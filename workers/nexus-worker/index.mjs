@@ -75,11 +75,21 @@ if (!config.gatewayUrl && !config.baseUrl) throw new Error("NEXUS_WORKER_GATEWAY
 let stopping = false;
 let lastHeartbeatAt = 0;
 
+class WorkerStoppingError extends Error {}
+
 process.on("SIGINT", () => { stopping = true; });
 process.on("SIGTERM", () => { stopping = true; });
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitWhileRunning(ms) {
+  const deadline = Date.now() + ms;
+  while (!stopping && Date.now() < deadline) {
+    await sleep(Math.min(1000, deadline - Date.now()));
+  }
+  return !stopping;
 }
 
 function gatewayAction(path) {
@@ -119,6 +129,7 @@ async function api(path, init = {}) {
 
   let response;
   while (true) {
+    if (stopping) throw new WorkerStoppingError();
     response = await fetch(url, {
       ...requestInit,
       signal: AbortSignal.timeout(15000),
@@ -129,7 +140,7 @@ async function api(path, init = {}) {
       ? Math.max(1, Math.min(86400, Math.ceil(retryValue)))
       : 5;
     console.warn(`[NEXUS] gateway rate limit; retrying in ${retrySeconds}s`);
-    await sleep(retrySeconds * 1000);
+    if (!(await waitWhileRunning(retrySeconds * 1000))) throw new WorkerStoppingError();
   }
 
   const text = await response.text();
@@ -233,13 +244,17 @@ async function main() {
     if (Date.now() - lastHeartbeatAt >= config.heartbeatIntervalMs) await heartbeat();
     const handled = await processOneJob();
     if (config.once) break;
-    if (!handled) await sleep(config.claimIntervalMs);
+    if (!handled) await waitWhileRunning(config.claimIntervalMs);
   }
 
   console.log("[NEXUS] worker encerrado");
 }
 
 main().catch((error) => {
+  if (error instanceof WorkerStoppingError) {
+    console.log("[NEXUS] worker encerrado");
+    return;
+  }
   const message = error instanceof Error ? error.message : "worker_fatal_error";
   console.error(`[NEXUS] fatal: ${message}`);
   process.exitCode = 1;
