@@ -30,6 +30,41 @@ test("pairing helper rejeita codigo invalido e HTTP remoto", async () => {
   await assert.rejects(() => redeemPairingCode("http://example.com/functions/v1/nexus-worker-gateway", pairingCode), /must_use_https/);
 });
 
+test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de worker", async () => {
+  const [gateway, migration] = await Promise.all([
+    readFile(new URL("../supabase/functions/nexus-worker-gateway/index.ts", import.meta.url), "utf8"),
+    readFile(new URL("../supabase/migrations/20261211000100_nexus_worker_gateway_rate_limit.sql", import.meta.url), "utf8"),
+  ]);
+
+  assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "heartbeat", 120, 3600'));
+  assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "claim", 600, 3600'));
+  assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "finish", 600, 3600'));
+
+  const heartbeatLimit = gateway.indexOf('enforceWorkerRateLimit(tokenHash, "heartbeat", 120, 3600');
+  const heartbeatRpc = gateway.indexOf('rpc("nexus_worker_heartbeat"');
+  const claimLimit = gateway.indexOf('enforceWorkerRateLimit(tokenHash, "claim", 600, 3600');
+  const claimRpc = gateway.indexOf('rpc("nexus_worker_claim_job"');
+  const finishLimit = gateway.indexOf('enforceWorkerRateLimit(tokenHash, "finish", 600, 3600');
+  const finishRpc = gateway.indexOf('rpc("nexus_worker_finish_job"');
+
+  assert.ok(heartbeatLimit >= 0 && heartbeatRpc > heartbeatLimit);
+  assert.ok(claimLimit >= 0 && claimRpc > claimLimit);
+  assert.ok(finishLimit >= 0 && finishRpc > finishLimit);
+  assert.match(gateway, /status: 429/);
+  assert.match(gateway, /"retry-after"/);
+  assert.match(gateway, /p_credential_hash: credentialHash/);
+  assert.doesNotMatch(gateway, /p_credential_hash: token\\b/);
+
+  assert.match(migration, /enable row level security/i);
+  assert.match(migration, /security invoker/i);
+  assert.match(migration, /set search_path = ''/i);
+  assert.match(migration, /primary key \\(credential_hash, action\\)/i);
+  assert.match(migration, /on conflict \\(credential_hash, action\\) do update/i);
+  assert.match(migration, /revoke execute .* from public, anon, authenticated/i);
+  assert.match(migration, /grant execute .* to service_role/i);
+  assert.match(migration, /request_count.*least/i);
+});
+
 test("migration de pairing e invoker-only, one-time e limitada a 10 minutos", async () => {
   const sql = await readFile(new URL("../supabase/migrations/20260909213000_nexus_worker_pairing_v1.sql", import.meta.url), "utf8");
   assert.match(sql, /security invoker/gi);
