@@ -37,7 +37,7 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
     readFile(new URL("../workers/nexus-worker/index.mjs", import.meta.url), "utf8"),
   ]);
 
-  assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "heartbeat", 120, 3600'));
+  assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "heartbeat", 600, 3600'));
   assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "claim", 2400, 3600'));
   assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "finish", 1200, 3600'));
 
@@ -50,6 +50,7 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   const finishRpc = gateway.indexOf('rpc("nexus_worker_finish_job"');
 
   assert.ok(authCheck >= 0 && heartbeatLimit > authCheck);
+  assert.ok(gateway.includes("if (credentialActive !== true)"));
   assert.ok(heartbeatLimit >= 0 && heartbeatRpc > heartbeatLimit);
   assert.ok(claimLimit >= 0 && claimRpc > claimLimit);
   assert.ok(finishLimit >= 0 && finishRpc > finishLimit);
