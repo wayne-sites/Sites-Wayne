@@ -31,15 +31,17 @@ test("pairing helper rejeita codigo invalido e HTTP remoto", async () => {
 });
 
 test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de worker", async () => {
-  const [gateway, migration] = await Promise.all([
+  const [gateway, migration, worker] = await Promise.all([
     readFile(new URL("../supabase/functions/nexus-worker-gateway/index.ts", import.meta.url), "utf8"),
     readFile(new URL("../supabase/migrations/20261211000100_nexus_worker_gateway_rate_limit.sql", import.meta.url), "utf8"),
+    readFile(new URL("../workers/nexus-worker/index.mjs", import.meta.url), "utf8"),
   ]);
 
   assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "heartbeat", 120, 3600'));
-  assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "claim", 600, 3600'));
-  assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "finish", 600, 3600'));
+  assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "claim", 2400, 3600'));
+  assert.ok(gateway.includes('enforceWorkerRateLimit(tokenHash, "finish", 1200, 3600'));
 
+  const authCheck = gateway.indexOf('rpc("nexus_worker_credential_is_active"');
   const heartbeatLimit = gateway.indexOf('enforceWorkerRateLimit(tokenHash, "heartbeat", 120, 3600');
   const heartbeatRpc = gateway.indexOf('rpc("nexus_worker_heartbeat"');
   const claimLimit = gateway.indexOf('enforceWorkerRateLimit(tokenHash, "claim", 600, 3600');
@@ -47,11 +49,15 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   const finishLimit = gateway.indexOf('enforceWorkerRateLimit(tokenHash, "finish", 600, 3600');
   const finishRpc = gateway.indexOf('rpc("nexus_worker_finish_job"');
 
+  assert.ok(authCheck >= 0 && heartbeatLimit > authCheck);
   assert.ok(heartbeatLimit >= 0 && heartbeatRpc > heartbeatLimit);
   assert.ok(claimLimit >= 0 && claimRpc > claimLimit);
   assert.ok(finishLimit >= 0 && finishRpc > finishLimit);
   assert.match(gateway, /\{ error: "rate_limited", requestId \},\s*429/);
   assert.match(gateway, /"retry-after"/);
+  assert.match(worker, /response\.status !== 429/);
+  assert.match(worker, /response\.headers\.get\("retry-after"\)/);
+  assert.match(worker, /await sleep\(retrySeconds \* 1000\)/);
   assert.ok(gateway.includes("p_credential_hash: credentialHash"));
   assert.ok(!gateway.includes("p_credential_hash: token"));
 
@@ -64,6 +70,8 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.ok(migration.includes("from public, anon, authenticated;"));
   assert.ok(migration.includes("grant execute on function public.nexus_consume_worker_rate_limit"));
   assert.ok(migration.includes("to service_role;"));
+  assert.match(migration, /nexus_worker_credential_is_active/i);
+  assert.match(migration, /credential\.revoked_at is null/i);
   assert.ok(migration.includes("LEAST(current_window.request_count + 1, p_limit + 1)"));
 });
 
