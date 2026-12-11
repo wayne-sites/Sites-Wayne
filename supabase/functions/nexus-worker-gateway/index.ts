@@ -204,7 +204,7 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "finish") {
-      const limited = await enforceWorkerRateLimit(tokenHash, "finish", 1200, 3600, requestId);
+      const limited = await enforceWorkerRateLimit(tokenHash, "finish", 2400, 3600, requestId);
       if (limited) return limited;
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
         return json({ error: "invalid_job_completion", requestId }, 400);
