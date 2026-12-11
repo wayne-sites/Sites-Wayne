@@ -62,7 +62,7 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.match(migration, /on conflict \\(credential_hash, action\\) do update/i);
   assert.match(migration, /revoke execute .* from public, anon, authenticated/i);
   assert.match(migration, /grant execute .* to service_role/i);
-  assert.match(migration, /request_count.*least/i);
+  assert.match(migration, /request_count = case[\\s\\S]*?least/i);
 });
 
 test("migration de pairing e invoker-only, one-time e limitada a 10 minutos", async () => {
