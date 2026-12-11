@@ -60,8 +60,10 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.match(migration, /set search_path = ''/i);
   assert.ok(migration.includes("primary key (credential_hash, action)"));
   assert.ok(migration.includes("on conflict (credential_hash, action) do update"));
-  assert.match(migration, /revoke execute .* from public, anon, authenticated/i);
-  assert.match(migration, /grant execute .* to service_role/i);
+  assert.ok(migration.includes("revoke execute on function public.nexus_consume_worker_rate_limit"));
+  assert.ok(migration.includes("from public, anon, authenticated;"));
+  assert.ok(migration.includes("grant execute on function public.nexus_consume_worker_rate_limit"));
+  assert.ok(migration.includes("to service_role;"));
   assert.ok(migration.includes("LEAST(current_window.request_count + 1, p_limit + 1)"));
 });
 
