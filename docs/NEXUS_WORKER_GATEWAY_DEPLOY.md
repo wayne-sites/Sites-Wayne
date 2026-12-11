@@ -21,7 +21,7 @@ This runbook describes the controlled production rollout for the worker gateway 
    ```bash
    supabase functions deploy nexus-worker-gateway --project-ref eeqrqfmamfvffihbpijn
    ```
-   Replace the space in the project ref with the exact ref shown above when running the command.
+   Use the exact project ref shown above when running the command.
 6. Verify the deployed function version and confirm the server-side `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` secrets are present. Never put these values in the repository, worker package, or logs.
 7. Run the Preview-only lifecycle smoke from a Vercel Preview environment. It requires `VERCEL_ENV=preview`, `NEXT_PUBLIC_SUPABASE_URL` or `SUPABASE_URL`, and `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`. The script creates temporary test records and removes them in its cleanup phase.
 8. Only after the new gateway passes the smoke, separately approve and publish the production pairing UI.
