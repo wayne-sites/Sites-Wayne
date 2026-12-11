@@ -106,7 +106,7 @@ async function api(path, init = {}) {
     url = `${config.baseUrl}${path}`;
   }
 
-  const response = await fetch(url, {
+  const requestInit = {
     ...init,
     method: "POST",
     body,
@@ -116,7 +116,19 @@ async function api(path, init = {}) {
       "content-type": "application/json",
       ...(init.headers || {}),
     },
-  });
+  };
+
+  let response;
+  while (true) {
+    response = await fetch(url, requestInit);
+    if (response.status !== 429) break;
+    const retryValue = Number(response.headers.get("retry-after") || "5");
+    const retrySeconds = Number.isFinite(retryValue)
+      ? Math.max(1, Math.min(86400, Math.ceil(retryValue)))
+      : 5;
+    console.warn(`[NEXUS] gateway rate limit; retrying in ${retrySeconds}s`);
+    await sleep(retrySeconds * 1000);
+  }
 
   const text = await response.text();
   let data = null;
