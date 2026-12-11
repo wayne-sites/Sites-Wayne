@@ -50,7 +50,7 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.ok(heartbeatLimit >= 0 && heartbeatRpc > heartbeatLimit);
   assert.ok(claimLimit >= 0 && claimRpc > claimLimit);
   assert.ok(finishLimit >= 0 && finishRpc > finishLimit);
-  assert.match(gateway, /status: 429/);
+  assert.match(gateway, /\{ error: "rate_limited", requestId \},\s*429/);
   assert.match(gateway, /"retry-after"/);
   assert.match(gateway, /p_credential_hash: credentialHash/);
   assert.doesNotMatch(gateway, /p_credential_hash: token\\b/);
