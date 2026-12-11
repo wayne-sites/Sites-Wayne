@@ -172,6 +172,16 @@ Deno.serve(async (request: Request) => {
     if (!token) return json({ error: "worker_auth_required", requestId }, 401);
     const tokenHash = await sha256Hex(token);
 
+    if (!["heartbeat", "claim", "finish"].includes(action)) {
+      return json({ error: "unknown_action", requestId }, 400);
+    }
+    const credentialActive = await rpc("nexus_worker_credential_is_active", {
+      p_token_hash: tokenHash,
+    });
+    if (credentialActive !== true) {
+      return json({ error: "worker_auth_invalid", requestId }, 401);
+    }
+
     if (action === "heartbeat") {
       const limited = await enforceWorkerRateLimit(tokenHash, "heartbeat", 120, 3600, requestId);
       if (limited) return limited;
@@ -187,14 +197,14 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "claim") {
-      const limited = await enforceWorkerRateLimit(tokenHash, "claim", 600, 3600, requestId);
+      const limited = await enforceWorkerRateLimit(tokenHash, "claim", 2400, 3600, requestId);
       if (limited) return limited;
       const job = await rpc("nexus_worker_claim_job", { p_token_hash: tokenHash });
       return json({ job, requestId });
     }
 
     if (action === "finish") {
-      const limited = await enforceWorkerRateLimit(tokenHash, "finish", 600, 3600, requestId);
+      const limited = await enforceWorkerRateLimit(tokenHash, "finish", 1200, 3600, requestId);
       if (limited) return limited;
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
         return json({ error: "invalid_job_completion", requestId }, 400);
