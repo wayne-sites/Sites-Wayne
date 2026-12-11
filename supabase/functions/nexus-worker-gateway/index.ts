@@ -7,13 +7,14 @@ const TOKEN_PATTERN = /^nxw1_[A-Za-z0-9_-]{43}$/;
 const PAIRING_PATTERN = /^nxp1_[A-Za-z0-9_-]{16}$/;
 const MAX_BODY_BYTES = 600_000;
 
-function json(data: unknown, status = 200) {
+function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
+      ...extraHeaders,
     },
   });
 }
@@ -89,6 +90,40 @@ function rpcErrorCode(message: string) {
   return ["worker_gateway_rpc_failed", 503] as const;
 }
 
+type WorkerRateLimitAction = "heartbeat" | "claim" | "finish";
+
+async function enforceWorkerRateLimit(
+  credentialHash: string,
+  action: WorkerRateLimitAction,
+  limit: number,
+  windowSeconds: number,
+  requestId: string,
+): Promise<Response | null> {
+  const result = await rpc("nexus_consume_worker_rate_limit", {
+    p_credential_hash: credentialHash,
+    p_action: action,
+    p_limit: limit,
+    p_window_seconds: windowSeconds,
+  });
+  const row = Array.isArray(result) ? result[0] : result;
+  if (!row || typeof row !== "object" || typeof (row as Record<string, unknown>).allowed !== "boolean") {
+    throw new Error("nexus_worker_rate_limit_invalid_response");
+  }
+
+  const value = row as Record<string, unknown>;
+  if (value.allowed === true) return null;
+
+  const retryValue = Number(value.retry_after_seconds);
+  const retryAfter = Number.isFinite(retryValue)
+    ? Math.max(1, Math.min(86_400, Math.ceil(retryValue)))
+    : 60;
+  return json(
+    { error: "rate_limited", requestId },
+    429,
+    { "retry-after": String(retryAfter) },
+  );
+}
+
 Deno.serve(async (request: Request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") return json({ error: "method_not_allowed", requestId }, 405);
@@ -137,7 +172,19 @@ Deno.serve(async (request: Request) => {
     if (!token) return json({ error: "worker_auth_required", requestId }, 401);
     const tokenHash = await sha256Hex(token);
 
+    if (!["heartbeat", "claim", "finish"].includes(action)) {
+      return json({ error: "unknown_action", requestId }, 400);
+    }
+    const credentialActive = await rpc("nexus_worker_credential_is_active", {
+      p_token_hash: tokenHash,
+    });
+    if (credentialActive !== true) {
+      return json({ error: "worker_auth_invalid", requestId }, 401);
+    }
+
     if (action === "heartbeat") {
+      const limited = await enforceWorkerRateLimit(tokenHash, "heartbeat", 600, 3600, requestId);
+      if (limited) return limited;
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
         return json({ error: "invalid_worker_announcement", requestId }, 400);
       }
@@ -150,11 +197,15 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "claim") {
+      const limited = await enforceWorkerRateLimit(tokenHash, "claim", 2400, 3600, requestId);
+      if (limited) return limited;
       const job = await rpc("nexus_worker_claim_job", { p_token_hash: tokenHash });
       return json({ job, requestId });
     }
 
     if (action === "finish") {
+      const limited = await enforceWorkerRateLimit(tokenHash, "finish", 2400, 3600, requestId);
+      if (limited) return limited;
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
         return json({ error: "invalid_job_completion", requestId }, 400);
       }
