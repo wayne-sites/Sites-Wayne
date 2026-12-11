@@ -71,6 +71,63 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.ok(migration.includes("grant execute on function public.nexus_consume_worker_rate_limit"));
   assert.ok(migration.includes("to service_role;"));
   assert.match(migration, /nexus_worker_credential_is_active/i);
+  assert.ok(migration.includes("as $fn$"));
+  assert.ok(migration.includes("$fn$;"));
+  assert.ok(migration.includes("p_token_hash ~ '^[0-9a-f]{64}
+  assert.match(migration, /credential\.revoked_at is null/i);
+  assert.ok(migration.includes("LEAST(current_window.request_count + 1, p_limit + 1)"));
+});
+
+test("migration de pairing e invoker-only, one-time e limitada a 10 minutos", async () => {
+  const sql = await readFile(new URL("../supabase/migrations/20260909213000_nexus_worker_pairing_v1.sql", import.meta.url), "utf8");
+  assert.match(sql, /security invoker/gi);
+  assert.match(sql, /for update/i);
+  assert.match(sql, /p_ttl_seconds > 600/);
+  assert.match(sql, /consumed_at is not null/);
+  assert.match(sql, /revoke execute .* from public, anon, authenticated/i);
+  assert.match(sql, /grant execute .* to service_role/i);
+});
+
+test("gateway processa pair antes de exigir bearer token", async () => {
+  const source = await readFile(new URL("../supabase/functions/nexus-worker-gateway/index.ts", import.meta.url), "utf8");
+  const pairIndex = source.indexOf('if (action === "pair")');
+  const authIndex = source.indexOf("const token = bearerToken(request)");
+  assert.ok(pairIndex >= 0 && authIndex > pairIndex);
+  assert.doesNotMatch(source, /console\.(?:log|error).*code/i);
+  assert.match(source, /createWorkerToken\(\)/);
+  assert.match(source, /nexus_redeem_worker_pairing/);
+});
+
+test("pairing fica automatico apenas em Preview e Production continua por flag", async () => {
+  const [route, page, component] = await Promise.all([
+    readFile(new URL("../app/api/nexus/workers/pairings/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/studio/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../components/nexus-worker-enrollment.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(route, /NEXUS_WORKER_PAIRING_V1 === "1" \|\| process\.env\.VERCEL_ENV === "preview"/);
+  assert.match(page, /NEXUS_WORKER_PAIRING_V1 === "1" \|\| process\.env\.VERCEL_ENV === "preview"/);
+  assert.doesNotMatch(component, /NEXT_PUBLIC_NEXUS_WORKER_PAIRING_V1/);
+  assert.match(component, /pairingEnabled: boolean/);
+});
+
+test("launchers aceitam pairing sem persistir codigo", async () => {
+  const [shell, powershell, manifest] = await Promise.all([
+    readFile(new URL("../workers/nexus-worker/start.sh", import.meta.url), "utf8"),
+    readFile(new URL("../workers/nexus-worker/start.ps1", import.meta.url), "utf8"),
+    readFile(new URL("../workers/nexus-worker/worker-manifest.json", import.meta.url), "utf8"),
+  ]);
+  assert.match(shell, /NEXUS_WORKER_PAIRING_CODE/);
+  assert.match(shell, /unset NEXUS_WORKER_PAIRING_CODE/);
+  assert.match(powershell, /Remove-Item Env:NEXUS_WORKER_PAIRING_CODE/);
+  assert.doesNotMatch(shell, /gateway\.url.*PAIRING/i);
+  const value = JSON.parse(manifest);
+  assert.equal(value.version, "0.3.2-preview");
+  assert.ok(value.files.includes("pair.mjs"));
+  assert.equal(value.security.pairingCodeStoredByLauncher, false);
+  assert.equal(value.security.pairingMaxTtlSeconds, 600);
+});
+"));
+  assert.doesNotMatch(migration, /as \$\s/);
   assert.match(migration, /credential\.revoked_at is null/i);
   assert.ok(migration.includes("LEAST(current_window.request_count + 1, p_limit + 1)"));
 });
