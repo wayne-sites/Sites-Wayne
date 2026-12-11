@@ -52,17 +52,17 @@ test("gateway usa quotas compartilhadas por hash e ação antes das RPCs de work
   assert.ok(finishLimit >= 0 && finishRpc > finishLimit);
   assert.match(gateway, /\{ error: "rate_limited", requestId \},\s*429/);
   assert.match(gateway, /"retry-after"/);
-  assert.match(gateway, /p_credential_hash: credentialHash/);
-  assert.doesNotMatch(gateway, /p_credential_hash: token\\b/);
+  assert.ok(gateway.includes("p_credential_hash: credentialHash"));
+  assert.ok(!gateway.includes("p_credential_hash: token"));
 
   assert.match(migration, /enable row level security/i);
   assert.match(migration, /security invoker/i);
   assert.match(migration, /set search_path = ''/i);
-  assert.match(migration, /primary key \\(credential_hash, action\\)/i);
-  assert.match(migration, /on conflict \\(credential_hash, action\\) do update/i);
+  assert.ok(migration.includes("primary key (credential_hash, action)"));
+  assert.ok(migration.includes("on conflict (credential_hash, action) do update"));
   assert.match(migration, /revoke execute .* from public, anon, authenticated/i);
   assert.match(migration, /grant execute .* to service_role/i);
-  assert.match(migration, /request_count = case[\\s\\S]*?least/i);
+  assert.ok(migration.includes("LEAST(current_window.request_count + 1, p_limit + 1)"));
 });
 
 test("migration de pairing e invoker-only, one-time e limitada a 10 minutos", async () => {
