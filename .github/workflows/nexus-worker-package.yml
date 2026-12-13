@@ -1,6 +1,16 @@
 name: Nexus Worker Package
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "workers/nexus-worker/**"
+      - "components/nexus-worker-enrollment.tsx"
+      - "tests/nexus-worker-package.test.mjs"
+      - "tests/nexus-worker-bootstrap.test.mjs"
+      - "tests/nexus-worker-pairing.test.mjs"
+      - "tests/nexus-worker-proof.test.mjs"
+      - ".github/workflows/nexus-worker-package.yml"
   pull_request:
     paths:
       - "workers/nexus-worker/**"
