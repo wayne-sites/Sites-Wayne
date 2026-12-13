@@ -1,0 +1,79 @@
+-- Resolve the PL/pgSQL OUT-parameter collision with the table column
+-- request_count in the INSERT ... RETURNING clause.
+create or replace function public.nexus_consume_worker_rate_limit(
+  p_credential_hash text,
+  p_action text,
+  p_limit integer,
+  p_window_seconds integer
+) returns table (
+  allowed boolean,
+  retry_after_seconds integer,
+  request_count integer
+)
+language plpgsql
+security invoker
+set search_path = ''
+as $fn$
+declare
+  v_now timestamptz := pg_catalog.clock_timestamp();
+  v_window_started_at timestamptz;
+  v_request_count integer;
+  v_window_interval interval;
+begin
+  if p_credential_hash is null or p_credential_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'invalid_worker_rate_limit_hash';
+  end if;
+  if p_action is null or p_action not in ('heartbeat', 'claim', 'finish') then
+    raise exception 'invalid_worker_rate_limit_action';
+  end if;
+  if p_limit is null or p_limit < 1 or p_limit > 10000 then
+    raise exception 'invalid_worker_rate_limit_limit';
+  end if;
+  if p_window_seconds is null or p_window_seconds < 1 or p_window_seconds > 86400 then
+    raise exception 'invalid_worker_rate_limit_window';
+  end if;
+
+  v_window_interval := pg_catalog.make_interval(secs => p_window_seconds);
+
+  insert into public.nexus_worker_rate_limits as current_window (
+    credential_hash,
+    action,
+    window_started_at,
+    request_count,
+    updated_at
+  ) values (
+    p_credential_hash,
+    p_action,
+    v_now,
+    1,
+    v_now
+  )
+  on conflict (credential_hash, action) do update
+  set
+    window_started_at = case
+      when current_window.window_started_at <= v_now - v_window_interval then v_now
+      else current_window.window_started_at
+    end,
+    request_count = case
+      when current_window.window_started_at <= v_now - v_window_interval then 1
+      else LEAST(current_window.request_count + 1, p_limit + 1)
+    end,
+    updated_at = v_now
+  returning current_window.window_started_at, current_window.request_count
+  into v_window_started_at, v_request_count;
+
+  return query
+  select
+    v_request_count <= p_limit,
+    GREATEST(
+      1,
+      pg_catalog.ceil(
+        EXTRACT(epoch from (v_window_started_at + v_window_interval - v_now))
+      )::integer
+    ),
+    v_request_count;
+end;
+$fn$;
+
+comment on function public.nexus_consume_worker_rate_limit(text, text, integer, integer) is
+  'Atomically consumes a per-worker, per-action request quota. Service role only.';
