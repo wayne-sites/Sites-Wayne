@@ -18,11 +18,11 @@ O backend do Pairing v1 está ativo no Supabase de produção:
 - `service_role` é o executor das RPCs;
 - o gateway mantém autenticação própria para heartbeat/claim/finish e só aceita `pair` sem bearer quando o código temporário é válido.
 
-Na aplicação Next.js, Pairing fica disponível automaticamente apenas em deployments Vercel Preview (`VERCEL_ENV=preview`). Em Production, a criação via Studio continua fechada até `NEXUS_WORKER_PAIRING_V1=1` estar configurado e o runtime correspondente ser publicado. Isso permite E2E físico em Preview sem transformar a PR em release.
+A criação de pareamentos está habilitada em Production pela variável Vercel `NEXUS_WORKER_PAIRING_V1=1` (deploy `READY` de 2026-12-13). A rota exige sessão autenticada, mesma origem e limita a criação a 12 códigos por usuário por hora. Preview continua habilitado automaticamente. Nenhum código é gerado pelo deploy: o usuário precisa abrir o Nexus Studio e iniciar o pareamento quando o computador estiver pronto.
 
 ### Gates ainda pendentes
 
-- primeiro worker físico real online;
+- primeiro worker físico real online;\n- a prova inicial precisa registrar heartbeat HTTP 200 e `proofId` verificável;
 - E2E real Studio → pairing → heartbeat → enqueue → artifact → audit;
 - rollout coordenado do Builder RPC hardening;
 - sandbox e revisão explícita antes de habilitar ferramentas de maior risco;
