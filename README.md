@@ -11,7 +11,7 @@ O Nexus Worker possui um runtime portátil e low-risk para Windows, Linux e macO
 O backend do Pairing v1 está ativo no Supabase de produção:
 
 - migration `nexus_worker_pairing_v1` aplicada;
-- `nexus-worker-gateway` v2 ACTIVE;
+- `nexus-worker-gateway` v4 ACTIVE em produção (2026-12-13);
 - códigos `nxp1_...` são de uso único, expiram em até 10 minutos e têm somente SHA-256 persistido;
 - o redeem gera um token `nxw1_...` novo e persiste somente o SHA-256 da credencial final;
 - `anon` e `authenticated` não possuem EXECUTE direto nas RPCs de pairing;
