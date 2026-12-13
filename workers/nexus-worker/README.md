@@ -73,7 +73,7 @@ Depois da prova, o mesmo processo inicia o worker normal mantendo a credencial a
 
 O backend de Pairing v1 está ativo no Nexus Worker Gateway. O código `nxp1_` tem 96 bits de aleatoriedade, validade máxima de 10 minutos e uso único. O banco guarda somente SHA-256 do código; na troca, o gateway gera o token final `nxw1_`, persiste apenas o SHA-256 desse token e devolve o segredo bruto uma única vez ao processo do worker.
 
-A interface de Pairing está habilitada no Preview da PR atual; a UI de Production continua dependente da publicação controlada da versão correspondente do Nexus.
+A interface de Pairing está habilitada em Production e Preview. Em Production, a rota exige sessão autenticada, mesma origem e limite de 12 códigos por usuário por hora; o gateway Supabase v4 está ativo. A primeira execução física ainda precisa gerar um código no Nexus Studio no momento da instalação, pois ele expira em até 10 minutos e só pode ser usado uma vez.
 
 ## Autostart
 
